@@ -345,6 +345,17 @@ body.eye-care {
   font-size: 16px;
 }
 
+textarea {
+  width: 100%;
+  padding: 10px;
+  border-radius: 10px;
+  border: 1px solid #d1d5db;
+  font-family: inherit;
+  font-size: 16px;
+  line-height: 1.4;
+  resize: vertical;
+}
+
 .full-width {
   width: 100%;
 }
