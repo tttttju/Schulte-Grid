@@ -8,7 +8,7 @@
 | [`UI_UPGRADE_PLAN.md`](UI_UPGRADE_PLAN.md) | ✅ 已实现 | 三套主题、炫酷动效、护眼模式与家长开关 |
 | [`MATH_CUSTOM_DIFFICULTY_PLAN.md`](MATH_CUSTOM_DIFFICULTY_PLAN.md) | ✅ 已实现 | 小学数学自定义出题（年级预设、运算多选、数值上限、括号与小数） |
 | [`ENGLISH_TRANSLATION_MODE_PLAN.md`](ENGLISH_TRANSLATION_MODE_PLAN.md) | ✅ 已实现 | 英语模式「中英翻译寻找」玩法（找相同词 / 看英找中 / 看中找英） |
-| [`CHINESE_PINYIN_MODE_PLAN.md`](CHINESE_PINYIN_MODE_PLAN.md) | 📝 方案已定，待实现 | 汉字模式「看字找拼音」玩法 |
+| [`CHINESE_PINYIN_MODE_PLAN.md`](CHINESE_PINYIN_MODE_PLAN.md) | ✅ 已实现 | 汉字模式「看字找拼音」玩法（找相同字 / 看字找拼音 / 看拼音找字） |
 
 ## 维护约定
 

@@ -5,14 +5,16 @@ const {
   normalizeTheme,
   normalizeMathConfig,
   normalizeEnglishStyle,
+  normalizeChineseStyle,
   MATH_PRESETS,
-  mergeWordPool,
   mergeEnglishEntries,
-  parseCustomWords,
+  mergeChineseEntries,
   parseCustomEnglishEntries,
+  parseCustomChineseEntries,
   shuffle,
   generateSequence: buildSequence,
   generateEnglishRound: buildEnglishRound,
+  generateChineseRound: buildChineseRound,
   buildTargetLabels: buildLabels,
   mathExpressionFor,
   formatTime,
@@ -29,6 +31,7 @@ const state = {
   difficulty: "normal",
   mathConfig: normalizeMathConfig(),
   englishStyle: "match",
+  chineseStyle: "match",
   case: "upper",
   soundOn: true,
   theme: "aurora",
@@ -128,8 +131,18 @@ function getEnglishEntries(requireTranslation = false) {
   });
 }
 
+function getCustomChineseEntries() {
+  return parseCustomChineseEntries(state.customChinese.join("\n"));
+}
+
+function getChineseEntries(requirePinyin = false) {
+  return mergeChineseEntries(window.SCHULTE_WORDS?.chinese, getCustomChineseEntries(), {
+    requirePinyin
+  });
+}
+
 function getChinesePool() {
-  return mergeWordPool(window.SCHULTE_WORDS?.chinese, state.customChinese);
+  return getChineseEntries(false).map(entry => entry.text);
 }
 
 function updateCustomWordStatus() {
@@ -137,8 +150,9 @@ function updateCustomWordStatus() {
   if (!status) return;
   const englishEntries = parseCustomEnglishEntries(document.getElementById("customEnglish").value);
   const translatedCount = englishEntries.filter(entry => entry.zh).length;
-  const chineseCount = parseCustomWords(document.getElementById("customChinese").value, "chinese").length;
-  status.textContent = `当前自定义：英文 ${englishEntries.length} 个（含中文翻译 ${translatedCount} 个）、汉字 ${chineseCount} 个；格式不符或重复的条目会被忽略。`;
+  const chineseEntries = parseCustomChineseEntries(document.getElementById("customChinese").value);
+  const pinyinCount = chineseEntries.filter(entry => entry.pinyin).length;
+  status.textContent = `当前自定义：英文 ${englishEntries.length} 个（含中文翻译 ${translatedCount} 个）、汉字 ${chineseEntries.length} 个（含拼音 ${pinyinCount} 个）；格式不符或重复的条目会被忽略。`;
 }
 
 function showMathStatus(message, warning = false) {
@@ -218,12 +232,23 @@ function applyEnglishStyleToUI() {
   requestAnimationFrame(updateAllSegmentIndicators);
 }
 
+function applyChineseStyleToUI() {
+  const config = document.getElementById("chineseStyleConfig");
+  if (!config) return;
+  config.classList.toggle("is-hidden", state.mode !== "chinese");
+  const buttons = document.querySelectorAll(".segmented-btn[data-chinese-style]");
+  const active = [...buttons].find(button => button.dataset.chineseStyle === state.chineseStyle);
+  if (active) setActive(buttons, active);
+  requestAnimationFrame(updateAllSegmentIndicators);
+}
+
 function loadSettings() {
   const saved = readStore(settingsKey, {});
   state.soundOn = saved.soundOn ?? true;
   state.difficulty = saved.difficulty ?? "normal";
   state.mathConfig = normalizeMathConfig(saved.mathConfig);
   state.englishStyle = normalizeEnglishStyle(saved.englishStyle);
+  state.chineseStyle = normalizeChineseStyle(saved.chineseStyle);
   state.case = saved.case ?? "upper";
   state.theme = normalizeTheme(saved);
   state.fxOn = typeof saved.fxOn === "boolean" ? saved.fxOn : !prefersReducedMotion();
@@ -260,6 +285,7 @@ function applySettingsToUI() {
   applyTheme();
   applyMathConfigToUI();
   applyEnglishStyleToUI();
+  applyChineseStyleToUI();
   updateCustomWordStatus();
 }
 
@@ -274,6 +300,7 @@ function saveSettings() {
     countdownSeconds: state.countdownSeconds,
     mathConfig: state.mathConfig,
     englishStyle: state.englishStyle,
+    chineseStyle: state.chineseStyle,
     customEnglish: state.customEnglish,
     customChinese: state.customChinese
   });
@@ -373,6 +400,14 @@ function generateRound() {
       rng: Math.random
     });
   }
+  if (state.mode === "chinese") {
+    return buildChineseRound({
+      size: state.size,
+      chineseStyle: state.chineseStyle,
+      entries: getChineseEntries(state.chineseStyle !== "match"),
+      rng: Math.random
+    });
+  }
   const sequence = generateSequence();
   return { sequence, targetLabels: buildTargetLabels(sequence) };
 }
@@ -390,6 +425,9 @@ function createGrid() {
     }
     if (/^[㐀-鿿]+$/u.test(String(value))) {
       button.classList.add("zh-text");
+    }
+    if (state.mode === "chinese" && state.chineseStyle === "hanzi2pinyin") {
+      button.classList.add("pinyin-cell");
     }
     button.addEventListener("click", () => handleCellClick(button));
     grid.appendChild(button);
@@ -563,7 +601,8 @@ function calculateStars(time, errors) {
     size: state.size,
     difficulty: state.difficulty,
     mode: state.mode,
-    englishStyle: state.englishStyle
+    englishStyle: state.englishStyle,
+    chineseStyle: state.chineseStyle
   });
 }
 
@@ -575,7 +614,8 @@ function scoreKeyFor(mode) {
     difficulty: state.difficulty,
     countdownSeconds: state.countdownSeconds,
     mathConfig: state.mathConfig,
-    englishStyle: state.englishStyle
+    englishStyle: state.englishStyle,
+    chineseStyle: state.chineseStyle
   });
 }
 
@@ -629,9 +669,13 @@ function renderBestStats() {
       ? "自定义"
       : DIFFICULTY_LABEL[state.difficulty];
     const translatedEnglish = mode === "english" && state.englishStyle !== "match";
-    const displayLabel = translatedEnglish
-      ? (state.englishStyle === "en2zh" ? "英文(英→中)" : "英文(中→英)")
-      : label;
+    const translatedChinese = mode === "chinese" && state.chineseStyle !== "match";
+    let displayLabel = label;
+    if (translatedEnglish) {
+      displayLabel = state.englishStyle === "en2zh" ? "英文(英→中)" : "英文(中→英)";
+    } else if (translatedChinese) {
+      displayLabel = state.chineseStyle === "hanzi2pinyin" ? "汉字(字→拼)" : "汉字(拼→字)";
+    }
     title.textContent = `${displayLabel} · ${bucketLabel}${timerSuffix}`;
     const detail = document.createElement("div");
     detail.textContent = record ? `${formatTime(record.time)} / 错误 ${record.errors}` : "暂无成绩";
@@ -772,7 +816,10 @@ function setActive(buttons, activeButton) {
 function syncCustomWordsAndSave() {
   const entries = parseCustomEnglishEntries(document.getElementById("customEnglish").value);
   state.customEnglish = entries.map(entry => entry.zh ? `${entry.word}=${entry.zh}` : entry.word);
-  state.customChinese = parseCustomWords(document.getElementById("customChinese").value, "chinese");
+  const chineseEntries = parseCustomChineseEntries(document.getElementById("customChinese").value);
+  state.customChinese = chineseEntries.map(entry =>
+    entry.pinyin ? `${entry.text}=${entry.pinyin}` : entry.text
+  );
   updateCustomWordStatus();
   saveSettings();
 }
@@ -784,6 +831,7 @@ function setupControls() {
       setActive(modeButtons, button);
       state.mode = button.dataset.mode;
       applyEnglishStyleToUI();
+      applyChineseStyleToUI();
       renderBestStats();
     });
   });
@@ -793,6 +841,16 @@ function setupControls() {
     button.addEventListener("click", () => {
       state.englishStyle = normalizeEnglishStyle(button.dataset.englishStyle);
       applyEnglishStyleToUI();
+      saveSettings();
+      renderBestStats();
+    });
+  });
+
+  const chineseStyleButtons = document.querySelectorAll(".segmented-btn[data-chinese-style]");
+  chineseStyleButtons.forEach(button => {
+    button.addEventListener("click", () => {
+      state.chineseStyle = normalizeChineseStyle(button.dataset.chineseStyle);
+      applyChineseStyleToUI();
       saveSettings();
       renderBestStats();
     });

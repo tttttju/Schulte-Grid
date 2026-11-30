@@ -5,9 +5,11 @@
  * - english 分类下的词条支持两种写法：
  *   - 新格式：{ word: "apple", zh: "苹果" }，用于「找相同词」与中英翻译寻找
  *   - 旧格式："apple"，仍完全兼容（仅用于「找相同词」）
- * - chinese 分类保持字符串数组，游戏会合并所有分类并自动去重。
- * - 新增分类只需加一个新的键值对，例如 english.food = [{ word: "cake", zh: "蛋糕" }]。
- * - 翻译模式下同一局会自动保证英文与中文释义各自唯一。
+ * - chinese 分类下的词条支持两种写法：
+ *   - 新格式：{ text: "猫", pinyin: "māo" }，用于「找相同字」与拼音配对
+ *   - 旧格式："猫"，仍完全兼容（仅用于「找相同字」）
+ * - 新增分类只需加一个新的键值对，游戏会合并所有分类并自动去重。
+ * - 拼音使用标准带声调小写形式；同音字在拼音模式中会自动去重。
  * - 家长也可以在「设置 → 自定义词库」中追加词条（保存在本机浏览器）。
  */
 window.SCHULTE_WORDS = {
@@ -65,9 +67,113 @@ window.SCHULTE_WORDS = {
     ]
   },
   chinese: {
-    animals: ["猫", "狗", "鸟", "鱼", "兔", "马", "牛", "羊", "猴", "虎", "熊", "象", "鹿", "鸡", "鸭", "鹅", "猪", "狼", "狐", "鲸", "蝶", "蜂", "蛇", "龟", "豹"],
-    colors: ["红", "橙", "黄", "绿", "青", "蓝", "紫", "粉", "白", "黑", "灰", "棕", "金", "银", "彩", "亮", "淡", "深", "暖", "冷", "翠", "墨", "霞", "碧", "朱"],
-    traffic: ["车", "船", "飞", "桥", "路", "站", "灯", "停", "行", "转", "轮", "轨", "线", "票", "门", "航", "铁", "汽", "摩", "巴", "舱", "港", "机", "渡", "速"],
-    daily: ["桌", "椅", "杯", "碗", "勺", "衣", "鞋", "帽", "包", "床", "门", "窗", "书", "笔", "纸", "钟", "灯", "伞", "锅", "盆", "牙", "镜", "桶", "箱", "钥"]
+    animals: [
+      { text: "猫", pinyin: "māo" },
+      { text: "狗", pinyin: "gǒu" },
+      { text: "鸟", pinyin: "niǎo" },
+      { text: "鱼", pinyin: "yú" },
+      { text: "兔", pinyin: "tù" },
+      { text: "马", pinyin: "mǎ" },
+      { text: "牛", pinyin: "niú" },
+      { text: "羊", pinyin: "yáng" },
+      { text: "猴", pinyin: "hóu" },
+      { text: "虎", pinyin: "hǔ" },
+      { text: "熊", pinyin: "xióng" },
+      { text: "象", pinyin: "xiàng" },
+      { text: "鹿", pinyin: "lù" },
+      { text: "鸡", pinyin: "jī" },
+      { text: "鸭", pinyin: "yā" },
+      { text: "鹅", pinyin: "é" },
+      { text: "猪", pinyin: "zhū" },
+      { text: "狼", pinyin: "láng" },
+      { text: "狐", pinyin: "hú" },
+      { text: "鲸", pinyin: "jīng" },
+      { text: "蝶", pinyin: "dié" },
+      { text: "蜂", pinyin: "fēng" },
+      { text: "蛇", pinyin: "shé" },
+      { text: "龟", pinyin: "guī" },
+      { text: "豹", pinyin: "bào" }
+    ],
+    colors: [
+      { text: "红", pinyin: "hóng" },
+      { text: "橙", pinyin: "chéng" },
+      { text: "黄", pinyin: "huáng" },
+      { text: "绿", pinyin: "lǜ" },
+      { text: "青", pinyin: "qīng" },
+      { text: "蓝", pinyin: "lán" },
+      { text: "紫", pinyin: "zǐ" },
+      { text: "粉", pinyin: "fěn" },
+      { text: "白", pinyin: "bái" },
+      { text: "黑", pinyin: "hēi" },
+      { text: "灰", pinyin: "huī" },
+      { text: "棕", pinyin: "zōng" },
+      { text: "金", pinyin: "jīn" },
+      { text: "银", pinyin: "yín" },
+      { text: "彩", pinyin: "cǎi" },
+      { text: "亮", pinyin: "liàng" },
+      { text: "淡", pinyin: "dàn" },
+      { text: "深", pinyin: "shēn" },
+      { text: "暖", pinyin: "nuǎn" },
+      { text: "冷", pinyin: "lěng" },
+      { text: "翠", pinyin: "cuì" },
+      { text: "墨", pinyin: "mò" },
+      { text: "霞", pinyin: "xiá" },
+      { text: "碧", pinyin: "bì" },
+      { text: "朱", pinyin: "zhū" }
+    ],
+    traffic: [
+      { text: "车", pinyin: "chē" },
+      { text: "船", pinyin: "chuán" },
+      { text: "飞", pinyin: "fēi" },
+      { text: "桥", pinyin: "qiáo" },
+      { text: "路", pinyin: "lù" },
+      { text: "站", pinyin: "zhàn" },
+      { text: "灯", pinyin: "dēng" },
+      { text: "停", pinyin: "tíng" },
+      { text: "行", pinyin: "xíng" },
+      { text: "转", pinyin: "zhuǎn" },
+      { text: "轮", pinyin: "lún" },
+      { text: "轨", pinyin: "guǐ" },
+      { text: "线", pinyin: "xiàn" },
+      { text: "票", pinyin: "piào" },
+      { text: "门", pinyin: "mén" },
+      { text: "航", pinyin: "háng" },
+      { text: "铁", pinyin: "tiě" },
+      { text: "汽", pinyin: "qì" },
+      { text: "摩", pinyin: "mó" },
+      { text: "巴", pinyin: "bā" },
+      { text: "舱", pinyin: "cāng" },
+      { text: "港", pinyin: "gǎng" },
+      { text: "机", pinyin: "jī" },
+      { text: "渡", pinyin: "dù" },
+      { text: "速", pinyin: "sù" }
+    ],
+    daily: [
+      { text: "桌", pinyin: "zhuō" },
+      { text: "椅", pinyin: "yǐ" },
+      { text: "杯", pinyin: "bēi" },
+      { text: "碗", pinyin: "wǎn" },
+      { text: "勺", pinyin: "sháo" },
+      { text: "衣", pinyin: "yī" },
+      { text: "鞋", pinyin: "xié" },
+      { text: "帽", pinyin: "mào" },
+      { text: "包", pinyin: "bāo" },
+      { text: "床", pinyin: "chuáng" },
+      { text: "门", pinyin: "mén" },
+      { text: "窗", pinyin: "chuāng" },
+      { text: "书", pinyin: "shū" },
+      { text: "笔", pinyin: "bǐ" },
+      { text: "纸", pinyin: "zhǐ" },
+      { text: "钟", pinyin: "zhōng" },
+      { text: "灯", pinyin: "dēng" },
+      { text: "伞", pinyin: "sǎn" },
+      { text: "锅", pinyin: "guō" },
+      { text: "盆", pinyin: "pén" },
+      { text: "牙", pinyin: "yá" },
+      { text: "镜", pinyin: "jìng" },
+      { text: "桶", pinyin: "tǒng" },
+      { text: "箱", pinyin: "xiāng" },
+      { text: "钥", pinyin: "yào" }
+    ]
   }
 };
