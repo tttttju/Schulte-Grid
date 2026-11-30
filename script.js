@@ -40,6 +40,7 @@ const state = {
   customChinese: [],
   sequence: [],
   targetLabels: [],
+  targetItems: [],
   currentIndex: 0,
   errors: 0,
   combo: 0,
@@ -118,17 +119,16 @@ function writeStore(key, value) {
 }
 
 function getEnglishPool() {
-  return getEnglishEntries(false).map(entry => entry.word);
+  return getEnglishEntries().map(entry => entry.word);
 }
 
 function getCustomEnglishEntries() {
   return parseCustomEnglishEntries(state.customEnglish.join("\n"));
 }
 
-function getEnglishEntries(requireTranslation = false) {
-  return mergeEnglishEntries(window.SCHULTE_WORDS?.english, getCustomEnglishEntries(), {
-    requireTranslation
-  });
+function getEnglishEntries(options = {}) {
+  const opts = typeof options === "boolean" ? { requireTranslation: options } : options;
+  return mergeEnglishEntries(window.SCHULTE_WORDS?.english, getCustomEnglishEntries(), opts);
 }
 
 function getCustomChineseEntries() {
@@ -150,9 +150,10 @@ function updateCustomWordStatus() {
   if (!status) return;
   const englishEntries = parseCustomEnglishEntries(document.getElementById("customEnglish").value);
   const translatedCount = englishEntries.filter(entry => entry.zh).length;
+  const visualCount = englishEntries.filter(entry => entry.icon).length;
   const chineseEntries = parseCustomChineseEntries(document.getElementById("customChinese").value);
   const pinyinCount = chineseEntries.filter(entry => entry.pinyin).length;
-  status.textContent = `当前自定义：英文 ${englishEntries.length} 个（含中文翻译 ${translatedCount} 个）、汉字 ${chineseEntries.length} 个（含拼音 ${pinyinCount} 个）；格式不符或重复的条目会被忽略。`;
+  status.textContent = `当前自定义：英文 ${englishEntries.length} 个（含中文翻译 ${translatedCount} 个、含图像 ${visualCount} 个）、汉字 ${chineseEntries.length} 个（含拼音 ${pinyinCount} 个）；格式不符或重复的条目会被忽略。`;
 }
 
 function showMathStatus(message, warning = false) {
@@ -310,6 +311,9 @@ function switchView(view) {
   Object.values(views).forEach(section => section.classList.remove("view-active"));
   views[view].classList.add("view-active");
   document.body.classList.toggle("is-playing", view === "game");
+  if (view !== "game") {
+    document.body.classList.remove("is-image-target");
+  }
   requestAnimationFrame(updateAllSegmentIndicators);
 }
 
@@ -334,6 +338,7 @@ function resetHud() {
   timerDisplay.classList.remove("is-warning");
   grid.classList.remove("combo-hot", "is-shaking");
   newRecordBadge.classList.add("is-hidden");
+  document.body.classList.remove("is-image-target");
 }
 
 function renderStars(count) {
@@ -391,12 +396,17 @@ function buildTargetLabels(sequence) {
 
 function generateRound() {
   if (state.mode === "english") {
+    const options = state.englishStyle === "img2en"
+      ? { requireVisual: true }
+      : state.englishStyle !== "match"
+        ? { requireTranslation: true }
+        : {};
     return buildEnglishRound({
       size: state.size,
       difficulty: state.difficulty,
       letterCase: state.case,
       englishStyle: state.englishStyle,
-      entries: getEnglishEntries(state.englishStyle !== "match"),
+      entries: getEnglishEntries(options),
       rng: Math.random
     });
   }
@@ -414,6 +424,7 @@ function generateRound() {
 
 function createGrid() {
   grid.innerHTML = "";
+  grid.classList.toggle("grid-5", state.size === 5);
   grid.style.gridTemplateColumns = `repeat(${state.size}, 1fr)`;
   shuffle(state.sequence).forEach(value => {
     const button = document.createElement("button");
@@ -422,6 +433,9 @@ function createGrid() {
     button.dataset.value = value;
     if (String(value).length > 6) {
       button.classList.add("long-text");
+    }
+    if (state.mode === "english") {
+      button.classList.add("english-cell");
     }
     if (/^[㐀-鿿]+$/u.test(String(value))) {
       button.classList.add("zh-text");
@@ -483,10 +497,89 @@ function handleCellClick(button) {
   }
 }
 
+function importSvgIcon(svgKey) {
+  const markup = window.SCHULTE_WORD_ICONS?.[svgKey];
+  if (!markup) return null;
+  try {
+    const parsed = new DOMParser().parseFromString(markup, "image/svg+xml");
+    if (!parsed.documentElement || parsed.querySelector("parsererror")) return null;
+    const node = document.importNode(parsed.documentElement, true);
+    node.setAttribute("aria-hidden", "true");
+    node.setAttribute("focusable", "false");
+    return node;
+  } catch (error) {
+    return null;
+  }
+}
+
+function appendTargetIcon(container, item) {
+  if (item.svgKey) {
+    const svg = importSvgIcon(item.svgKey);
+    if (svg) {
+      container.appendChild(svg);
+      return;
+    }
+  }
+  const emoji = document.createElement("span");
+  emoji.className = "target-emoji";
+  emoji.setAttribute("aria-hidden", "true");
+  emoji.textContent = item.icon || "❓";
+  container.appendChild(emoji);
+}
+
+function renderImageTarget(item) {
+  const visual = document.createElement("span");
+  visual.className = "target-visual";
+  visual.dataset.visual = item.image
+    ? `image:${item.image}`
+    : item.svgKey
+      ? `svg:${item.svgKey}`
+      : `icon:${item.icon || ""}`;
+  if (item.image) {
+    const img = document.createElement("img");
+    img.alt = "";
+    img.src = item.image;
+    img.addEventListener("error", () => {
+      img.remove();
+      if (!visual.childNodes.length) {
+        appendTargetIcon(visual, item);
+      }
+    }, { once: true });
+    visual.appendChild(img);
+  } else {
+    appendTargetIcon(visual, item);
+  }
+
+  targetValue.textContent = "";
+  targetValue.appendChild(visual);
+  if (item.hint) {
+    const hint = document.createElement("span");
+    hint.className = "target-hint";
+    hint.textContent = item.hint;
+    targetValue.appendChild(hint);
+  }
+}
+
 function updateTarget() {
-  const label = state.targetLabels[state.currentIndex];
-  targetValue.textContent = label ?? state.sequence[state.currentIndex];
+  const item = state.targetItems[state.currentIndex];
+  const isImage = item && item.type === "image";
   const container = targetValue.closest(".game-target");
+
+  if (isImage) {
+    renderImageTarget(item);
+    targetValue.setAttribute("role", "img");
+    targetValue.setAttribute("aria-label", item.hint || "图片目标");
+    if (container) container.classList.add("is-image-target");
+    document.body.classList.add("is-image-target");
+  } else {
+    const label = state.targetLabels[state.currentIndex];
+    targetValue.textContent = label ?? state.sequence[state.currentIndex];
+    targetValue.removeAttribute("role");
+    targetValue.removeAttribute("aria-label");
+    if (container) container.classList.remove("is-image-target");
+    document.body.classList.remove("is-image-target");
+  }
+
   if (container) {
     container.classList.remove("is-popping");
     void container.offsetWidth;
@@ -544,6 +637,7 @@ function startGame() {
   const round = generateRound();
   state.sequence = round.sequence;
   state.targetLabels = round.targetLabels;
+  state.targetItems = round.targetItems || [];
   state.currentIndex = 0;
   state.errors = 0;
   state.paused = false;
@@ -672,7 +766,11 @@ function renderBestStats() {
     const translatedChinese = mode === "chinese" && state.chineseStyle !== "match";
     let displayLabel = label;
     if (translatedEnglish) {
-      displayLabel = state.englishStyle === "en2zh" ? "英文(英→中)" : "英文(中→英)";
+      displayLabel = state.englishStyle === "en2zh"
+        ? "英文(英→中)"
+        : state.englishStyle === "zh2en"
+          ? "英文(中→英)"
+          : "英文(看图找词)";
     } else if (translatedChinese) {
       displayLabel = state.chineseStyle === "hanzi2pinyin" ? "汉字(字→拼)" : "汉字(拼→字)";
     }
@@ -815,7 +913,12 @@ function setActive(buttons, activeButton) {
 
 function syncCustomWordsAndSave() {
   const entries = parseCustomEnglishEntries(document.getElementById("customEnglish").value);
-  state.customEnglish = entries.map(entry => entry.zh ? `${entry.word}=${entry.zh}` : entry.word);
+  state.customEnglish = entries.map(entry => {
+    if (entry.zh && entry.icon) return `${entry.word}=${entry.zh}|${entry.icon}`;
+    if (entry.zh) return `${entry.word}=${entry.zh}`;
+    if (entry.icon) return `${entry.word}=${entry.icon}`;
+    return entry.word;
+  });
   const chineseEntries = parseCustomChineseEntries(document.getElementById("customChinese").value);
   state.customChinese = chineseEntries.map(entry =>
     entry.pinyin ? `${entry.text}=${entry.pinyin}` : entry.text

@@ -16,6 +16,7 @@
 | ✅ 已完成 | 数学模式自定义难度（小学 1–6 年级计算范围 + 家长配置） | 详见 [doc/MATH_CUSTOM_DIFFICULTY_PLAN.md](MATH_CUSTOM_DIFFICULTY_PLAN.md)，已实现预设、多选运算、数值上限、括号/小数、实时预览与 `custom` 成绩分桶 |
 | ✅ 已完成 | 英语模式「中英翻译寻找」（看英找中 / 看中找英 + 词义映射） | 详见 [doc/ENGLISH_TRANSLATION_MODE_PLAN.md](ENGLISH_TRANSLATION_MODE_PLAN.md)，已实现三玩法切换、中英词库、自定义翻译词条、独立成绩桶与 1.3× 星级系数 |
 | ✅ 已完成 | 汉字模式「看字找拼音」（看字找拼音 / 看拼音找字 + 同音去重） | 详见 [doc/CHINESE_PINYIN_MODE_PLAN.md](CHINESE_PINYIN_MODE_PLAN.md)，已实现三玩法切换、98 字带调拼音、数字声调转换、独立成绩桶与 1.3× 星级系数 |
+| ✅ 已完成 | 英语模式「看图找单词」（离线 SVG/图片/Emoji 图像目标 + 防撞图） | 详见 [doc/ENGLISH_IMAGE_MODE_PLAN.md](ENGLISH_IMAGE_MODE_PLAN.md)，已实现 49 词唯一视觉标识、图像目标 HUD、自定义 Emoji、视觉键去重与独立成绩桶 |
 | ⬜ 待实现 | 英文词库按难度分级（`normal` / `hard`） | 详见第 3 节 |
 | ⬜ 待实现 | 最近成绩记录精确到分钟（`playedAt` + 兼容旧数据） | 详见第 5 节 |
 | ⬜ 待实现 | 暂停遮罩支持直接重开（`#overlayRestart`） | 详见第 6 节 |
@@ -60,6 +61,10 @@
 ### PR 6：汉字拼音配对（✅ 已完成）
 
 按 [doc/CHINESE_PINYIN_MODE_PLAN.md](CHINESE_PINYIN_MODE_PLAN.md) 实现三种汉字玩法、98 字标准带调拼音、数字声调自动转换、同音字双维度去重、独立成绩桶与 `1.3×` 星级时间系数；`CACHE` 升级至 `schulte-v8`。
+
+### PR 7：英语看图找词（✅ 已完成）
+
+按 [doc/ENGLISH_IMAGE_MODE_PLAN.md](ENGLISH_IMAGE_MODE_PLAN.md) 实现图像目标 HUD、49 词唯一视觉标识（Emoji + 7 个内联 SVG）、自定义 Emoji、视觉键去重、独立成绩桶与 `1.3×` 星级时间系数；`CACHE` 升级至 `schulte-v9`。
 
 各 PR 分开交付，便于功能回归、视觉走查和测试配置独立审查。
 

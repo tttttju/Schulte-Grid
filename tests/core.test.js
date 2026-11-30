@@ -91,8 +91,26 @@ test("normalizeEnglishStyle validates styles", () => {
   assert.equal(core.normalizeEnglishStyle("match"), "match");
   assert.equal(core.normalizeEnglishStyle("en2zh"), "en2zh");
   assert.equal(core.normalizeEnglishStyle("zh2en"), "zh2en");
+  assert.equal(core.normalizeEnglishStyle("img2en"), "img2en");
   assert.equal(core.normalizeEnglishStyle("nope"), "match");
   assert.equal(core.normalizeEnglishStyle(undefined), "match");
+});
+
+test("parseCustomEnglishEntries supports icons and translated icons", () => {
+  assert.deepEqual(
+    core.parseCustomEnglishEntries(
+      "rocket=火箭|🚀\nplanet 行星\nstar=星星\nmoon 🌙\nbad=火箭|not-an-emoji"
+    ),
+    [
+      { word: "rocket", zh: "火箭", icon: "🚀" },
+      { word: "planet", zh: "行星" },
+      { word: "star", zh: "星星" },
+      { word: "moon", zh: "", icon: "🌙" }
+    ]
+  );
+  assert.deepEqual(core.parseCustomEnglishEntries("rocket 🚀"), [
+    { word: "rocket", zh: "", icon: "🚀" }
+  ]);
 });
 
 test("parseCustomEnglishEntries supports old and translated formats", () => {
@@ -154,6 +172,23 @@ test("mergeEnglishEntries handles legacy strings and strict translation uniquene
   assert.equal(new Set(translated.map(entry => entry.zh)).size, translated.length);
 });
 
+test("mergeEnglishEntries deduplicates visual identifiers", () => {
+  const builtin = {
+    common: [
+      { word: "apple", zh: "苹果", icon: "🍎" },
+      { word: "ball", zh: "球", icon: "⚽" },
+      { word: "cat", zh: "猫" }
+    ]
+  };
+  const custom = [
+    { word: "rocket", zh: "火箭", icon: "🚀" },
+    { word: "planet", zh: "行星", icon: "🚀" }
+  ];
+  const visual = core.mergeEnglishEntries(builtin, custom, { requireVisual: true });
+  assert.deepEqual(visual.map(entry => entry.word), ["apple", "ball", "rocket"]);
+  assert.equal(new Set(visual.map(core.englishVisualKey)).size, visual.length);
+});
+
 test("generateEnglishRound builds aligned board content and targets", () => {
   const pairs = Array.from({ length: 30 }, (_, index) => ({
     word: String.fromCharCode(97 + index) + "x",
@@ -210,6 +245,72 @@ test("generateEnglishRound keeps match-mode word behavior", () => {
   round.sequence.forEach(word => assert.equal(word, word.toLowerCase()));
 });
 
+test("generateEnglishRound builds image targets for img2en", () => {
+  const emojis = [
+    "🍎", "🍊", "🍋", "🍌", "🍉", "🍇", "🍓", "🍒", "🍑", "🥭",
+    "🍍", "🥥", "🥝", "🍅", "🥑", "🍆", "🥔", "🥕", "🌽", "🌶️",
+    "🥒", "🥬", "🥦", "🧄", "🧅", "🍄", "🥜", "🌰", "🍞", "🥐"
+  ];
+  const entries = emojis.map((icon, index) => ({
+    word: String.fromCharCode(97 + Math.floor(index / 26)) + String.fromCharCode(97 + (index % 26)),
+    zh: String.fromCharCode(0x4e00 + index),
+    icon
+  }));
+
+  for (let round = 0; round < 20; round++) {
+    const generated = core.generateEnglishRound({
+      size: 5,
+      difficulty: "normal",
+      letterCase: "upper",
+      englishStyle: "img2en",
+      entries
+    });
+    assert.equal(generated.sequence.length, 25);
+    assert.equal(new Set(generated.sequence).size, 25);
+    generated.sequence.forEach(word => assert.equal(word, word.toUpperCase()));
+    assert.equal(generated.targetItems.length, 25);
+    const visuals = generated.targetItems.map(item => item.image || item.svgKey || item.icon);
+    assert.equal(new Set(visuals).size, 25);
+    visuals.forEach(visual => assert.ok(visual));
+    generated.targetItems.forEach(item => {
+      assert.equal(item.type, "image");
+      assert.equal(item.hint, "");
+    });
+    assert.deepEqual(generated.targetLabels, Array(25).fill(""));
+  }
+
+  const easy = core.generateEnglishRound({
+    size: 4,
+    difficulty: "easy",
+    letterCase: "lower",
+    englishStyle: "img2en",
+    entries
+  });
+  easy.targetItems.forEach(item => assert.ok(item.hint.length > 0));
+  easy.sequence.forEach(word => assert.equal(word, word.toLowerCase()));
+});
+
+test("built-in english entries have unique visuals and valid svg keys", () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const vm = require("node:vm");
+  const sandbox = { window: {} };
+  const dir = path.join(__dirname, "..");
+  vm.runInNewContext(fs.readFileSync(path.join(dir, "words.js"), "utf8"), sandbox, { filename: "words.js" });
+  vm.runInNewContext(fs.readFileSync(path.join(dir, "word-icons.js"), "utf8"), sandbox, { filename: "word-icons.js" });
+  const builtin = sandbox.window.SCHULTE_WORDS.english;
+  const entries = core.mergeEnglishEntries(builtin, [], { requireVisual: true });
+  assert.equal(entries.length, 49);
+  const visualKeys = entries.map(core.englishVisualKey);
+  assert.equal(new Set(visualKeys).size, 49);
+  entries.forEach(entry => {
+    assert.ok(visualKeys.includes(core.englishVisualKey(entry)));
+    if (entry.svgKey) {
+      assert.ok(sandbox.window.SCHULTE_WORD_ICONS[entry.svgKey], `missing icon ${entry.svgKey}`);
+    }
+  });
+});
+
 test("scoreKeyFor isolates translated english styles", () => {
   const base = { mode: "english", size: 4, timerMode: "countup", difficulty: "normal" };
   assert.equal(core.scoreKeyFor(base), "english_4_countup_normal");
@@ -218,6 +319,10 @@ test("scoreKeyFor isolates translated english styles", () => {
   assert.equal(
     core.scoreKeyFor({ ...base, timerMode: "countdown", countdownSeconds: 60, englishStyle: "zh2en" }),
     "english_zh2en_4_countdown_60_normal"
+  );
+  assert.equal(
+    core.scoreKeyFor({ ...base, englishStyle: "img2en" }),
+    "english_img2en_4_countup_normal"
   );
   assert.equal(
     core.scoreKeyFor({ ...base, mode: "number", englishStyle: "en2zh" }),
@@ -236,6 +341,10 @@ test("calculateStars relaxes time thresholds for translated english", () => {
   );
   assert.equal(
     core.calculateStars({ time: 62, errors: 0, size: 4, difficulty: "normal", mode: "english", englishStyle: "zh2en" }),
+    "★★★"
+  );
+  assert.equal(
+    core.calculateStars({ time: 55, errors: 0, size: 4, difficulty: "normal", mode: "english", englishStyle: "img2en" }),
     "★★★"
   );
 });

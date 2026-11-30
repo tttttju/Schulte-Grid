@@ -20,11 +20,19 @@
     mixed: "混合运算"
   };
   const MATH_MAX_NUMBERS = [10, 20, 50, 100, 200];
-  const ENGLISH_STYLES = ["match", "en2zh", "zh2en"];
+  const ENGLISH_STYLES = ["match", "en2zh", "zh2en", "img2en"];
   const CHINESE_STYLES = ["match", "hanzi2pinyin", "pinyin2hanzi"];
 
   function normalizeEnglishStyle(value) {
     return ENGLISH_STYLES.includes(value) ? value : "match";
+  }
+
+  function isIconVisual(value) {
+    return typeof value === "string"
+      && value.length > 0
+      && value.length <= 24
+      && /\p{Extended_Pictographic}/u.test(value)
+      && !/[\p{L}\p{N}㐀-鿿]/u.test(value);
   }
 
   function normalizeChineseStyle(value) {
@@ -176,19 +184,40 @@
   }
 
   function normalizeEnglishEntry(item) {
+    let word = "";
+    let zh = "";
+    let icon = "";
+    let svgKey = "";
+    let image = "";
     if (typeof item === "string") {
-      const word = item.trim().toLowerCase();
-      if (!/^[a-z]{1,20}$/.test(word)) return null;
-      return { word, zh: "" };
+      word = item.trim().toLowerCase();
+    } else if (item && typeof item === "object") {
+      word = String(item.word ?? "").trim().toLowerCase();
+      zh = String(item.zh ?? "").trim();
+      icon = String(item.icon ?? "").trim();
+      svgKey = String(item.svgKey ?? "").trim();
+      image = String(item.image ?? "").trim();
+    } else {
+      return null;
     }
-    if (item && typeof item === "object") {
-      const word = String(item.word ?? "").trim().toLowerCase();
-      const zh = String(item.zh ?? "").trim();
-      if (!/^[a-z]{1,20}$/.test(word)) return null;
-      if (zh && !/^[㐀-鿿]{1,6}$/u.test(zh)) return null;
-      return { word, zh };
-    }
-    return null;
+    if (!/^[a-z]{1,20}$/.test(word)) return null;
+    if (zh && !/^[㐀-鿿]{1,6}$/u.test(zh)) return null;
+    if (icon && !isIconVisual(icon)) return null;
+    if (svgKey && !/^[a-z0-9_-]{1,40}$/.test(svgKey)) return null;
+    if (image && image.length > 200) return null;
+    const entry = { word, zh };
+    if (icon) entry.icon = icon;
+    if (svgKey) entry.svgKey = svgKey;
+    if (image) entry.image = image;
+    return entry;
+  }
+
+  function englishVisualKey(entry) {
+    if (!entry) return "";
+    if (entry.image) return `image:${entry.image}`;
+    if (entry.svgKey) return `svg:${entry.svgKey}`;
+    if (entry.icon) return `icon:${entry.icon}`;
+    return "";
   }
 
   function flattenEnglishEntrySource(entry) {
@@ -197,27 +226,55 @@
     return values.map(normalizeEnglishEntry).filter(Boolean);
   }
 
-  // 解析家长自定义英文：兼容纯单词，以及 word=中文 / word:中文 / word 中文
+  // 解析家长自定义英文：兼容纯单词、word=中文、word 中文，以及 word=中文|emoji / word emoji
   function parseCustomEnglishEntries(text) {
     const map = new Map();
     String(text || "").split(/[\n,，、;；]+/).forEach(chunk => {
       const entry = chunk.trim();
       if (!entry) return;
-      const parts = entry.replace(/[=:：]/g, " ").trim().split(/\s+/);
-      if (!parts.length || parts.length > 2) return;
-      const word = parts[0].toLowerCase();
-      const zh = parts[1] || "";
-      if (!/^[a-z]{1,20}$/.test(word)) return;
-      if (zh && !/^[㐀-鿿]{1,6}$/u.test(zh)) return;
-      const existing = map.get(word);
-      // 后输入的中文释义优先；纯单词不会覆盖已有释义
-      if (!existing || zh) map.set(word, { word, zh });
+      const match = entry.match(/^([a-z]{1,20})\s*(?:[=:：]\s*|\s+)?(.*)$/i);
+      if (!match) return;
+      const word = match[1].toLowerCase();
+      const rest = match[2].trim();
+      let zh = "";
+      let icon = "";
+      if (rest) {
+        if (rest.includes("|")) {
+          const [left, ...iconParts] = rest.split("|");
+          const zhText = left.trim();
+          const iconText = iconParts.join("|").trim();
+          if (zhText) {
+            if (!/^[㐀-鿿]{1,6}$/u.test(zhText)) return;
+            zh = zhText;
+          }
+          if (iconText) {
+            if (!isIconVisual(iconText)) return;
+            icon = iconText;
+          }
+        } else if (/^[㐀-鿿]{1,6}$/u.test(rest)) {
+          zh = rest;
+        } else if (isIconVisual(rest)) {
+          icon = rest;
+        } else {
+          return;
+        }
+      }
+      const existing = map.get(word) || { word, zh: "", icon: "" };
+      const merged = {
+        word,
+        zh: zh || existing.zh || "",
+        icon: icon || existing.icon || ""
+      };
+      const normalized = { word: merged.word, zh: merged.zh };
+      if (merged.icon) normalized.icon = merged.icon;
+      map.set(word, normalized);
     });
     return [...map.values()];
   }
 
   function mergeEnglishEntries(builtinEntry, customEntries = [], options = {}) {
     const requireTranslation = options.requireTranslation === true;
+    const requireVisual = options.requireVisual === true;
     const byWord = new Map();
     flattenEnglishEntrySource(builtinEntry).forEach(entry => {
       if (!byWord.has(entry.word)) byWord.set(entry.word, entry);
@@ -225,7 +282,7 @@
     (Array.isArray(customEntries) ? customEntries : []).forEach(raw => {
       const entry = normalizeEnglishEntry(raw);
       if (!entry) return;
-      // 自定义词条按单词整体覆盖内置词条（不写翻译即从翻译模式中排除）
+      // 自定义词条按单词整体覆盖内置词条（不写翻译/图标即从相应模式中排除）
       byWord.set(entry.word, entry);
     });
 
@@ -235,6 +292,15 @@
       entries = entries.filter(entry => {
         if (!entry.zh || seenZh.has(entry.zh)) return false;
         seenZh.add(entry.zh);
+        return true;
+      });
+    }
+    if (requireVisual) {
+      const seenVisual = new Set();
+      entries = entries.filter(entry => {
+        const key = englishVisualKey(entry);
+        if (!key || seenVisual.has(key)) return false;
+        seenVisual.add(key);
         return true;
       });
     }
@@ -697,6 +763,31 @@
       return { sequence, targetLabels: sequence.map(value => String(value)) };
     }
 
+    if (style === "img2en") {
+      const seenVisual = new Set();
+      const visualPool = [];
+      normalized.forEach(entry => {
+        const key = englishVisualKey(entry);
+        if (!key || seenVisual.has(key)) return;
+        seenVisual.add(key);
+        visualPool.push(entry);
+      });
+      const picked = randomSample(visualPool, total, rng);
+      const showHint = difficulty === "easy";
+      const targetItems = picked.map(entry => ({
+        type: "image",
+        image: entry.image || "",
+        svgKey: entry.svgKey || "",
+        icon: entry.icon || "",
+        hint: showHint ? entry.zh || "" : ""
+      }));
+      return {
+        sequence: picked.map(entry => applyCase(entry.word)),
+        targetLabels: targetItems.map(() => ""),
+        targetItems
+      };
+    }
+
     const seenZh = new Set();
     const translated = [];
     normalized.forEach(entry => {
@@ -829,6 +920,7 @@
     normalizeMathConfig,
     normalizeEnglishStyle,
     normalizeChineseStyle,
+    englishVisualKey,
     formatTonePinyin,
     noteFrequencyForProgress,
     flattenWordBank,
