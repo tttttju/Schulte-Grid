@@ -3,11 +3,14 @@ const {
   DIFFICULTY_LABEL,
   clampCountdownSeconds,
   normalizeTheme,
+  normalizeMathConfig,
+  MATH_PRESETS,
   mergeWordPool,
   parseCustomWords,
   shuffle,
   generateSequence: buildSequence,
   buildTargetLabels: buildLabels,
+  mathExpressionFor,
   formatTime,
   elapsedMilliseconds: calcElapsedMilliseconds,
   calculateStars: calcStars,
@@ -20,6 +23,7 @@ const state = {
   timerMode: "countup",
   countdownSeconds: 60,
   difficulty: "normal",
+  mathConfig: normalizeMathConfig(),
   case: "upper",
   soundOn: true,
   theme: "aurora",
@@ -73,6 +77,7 @@ let longPressTimer = null;
 let targetPopTimer = null;
 let shakeTimer = null;
 let resultTimeRaf = null;
+let mathStatusTimer = null;
 
 const THEME_META_COLORS = { aurora: "#4f6ef7", neon: "#0b1020", eyecare: "#f1f5ec" };
 
@@ -120,10 +125,78 @@ function updateCustomWordStatus() {
   status.textContent = `当前自定义：英文 ${englishCount} 个、汉字 ${chineseCount} 个；格式不符或重复的条目会被忽略。`;
 }
 
+function showMathStatus(message, warning = false) {
+  const status = document.getElementById("mathConfigStatus");
+  if (!status) return;
+  clearTimeout(mathStatusTimer);
+  status.textContent = message;
+  status.classList.toggle("is-warning", warning);
+  if (message) {
+    mathStatusTimer = setTimeout(() => {
+      status.textContent = "";
+      status.classList.remove("is-warning");
+    }, 1800);
+  }
+}
+
+function mathPresetMatches(config, preset) {
+  return config.ops.length === preset.config.ops.length
+    && preset.config.ops.every(op => config.ops.includes(op))
+    && config.maxNumber === preset.config.maxNumber
+    && config.allowParentheses === preset.config.allowParentheses
+    && config.allowDecimal === preset.config.allowDecimal;
+}
+
+function renderMathPreview() {
+  const preview = document.getElementById("mathPreview");
+  if (!preview) return;
+  preview.innerHTML = "";
+  if (state.mathConfig.mode !== "custom") return;
+  [5, 12, 23].forEach(value => {
+    const item = document.createElement("div");
+    item.className = "math-preview-item";
+    item.textContent = `${mathExpressionFor(value, state.difficulty, Math.random, state.mathConfig)} = ?`;
+    preview.appendChild(item);
+  });
+}
+
+function applyMathConfigToUI() {
+  const modeButtons = document.querySelectorAll(".segmented-btn[data-math-mode]");
+  const activeMode = [...modeButtons].find(button => button.dataset.mathMode === state.mathConfig.mode);
+  if (activeMode) setActive(modeButtons, activeMode);
+
+  const panel = document.getElementById("mathCustomPanel");
+  panel.classList.toggle("is-hidden", state.mathConfig.mode !== "custom");
+
+  document.querySelectorAll(".chip-btn[data-math-op]").forEach(button => {
+    const active = state.mathConfig.ops.includes(button.dataset.mathOp);
+    button.classList.toggle("is-active", active);
+    button.setAttribute("aria-pressed", String(active));
+  });
+
+  document.querySelectorAll(".math-preset[data-math-preset]").forEach(button => {
+    const preset = MATH_PRESETS.find(item => item.id === button.dataset.mathPreset);
+    button.classList.toggle("is-active", Boolean(preset) && mathPresetMatches(state.mathConfig, preset));
+  });
+
+  document.getElementById("mathMaxNumber").value = String(state.mathConfig.maxNumber);
+
+  const parentheses = document.getElementById("mathParentheses");
+  parentheses.checked = state.mathConfig.allowParentheses;
+  parentheses.disabled = !state.mathConfig.ops.includes("mixed");
+
+  const decimal = document.getElementById("mathDecimal");
+  decimal.checked = state.mathConfig.allowDecimal;
+  decimal.disabled = !(state.mathConfig.ops.includes("add") || state.mathConfig.ops.includes("sub"));
+
+  if (state.mathConfig.mode === "custom") renderMathPreview();
+}
+
 function loadSettings() {
   const saved = readStore(settingsKey, {});
   state.soundOn = saved.soundOn ?? true;
   state.difficulty = saved.difficulty ?? "normal";
+  state.mathConfig = normalizeMathConfig(saved.mathConfig);
   state.case = saved.case ?? "upper";
   state.theme = normalizeTheme(saved);
   state.fxOn = typeof saved.fxOn === "boolean" ? saved.fxOn : !prefersReducedMotion();
@@ -158,6 +231,7 @@ function applySettingsToUI() {
   }
 
   applyTheme();
+  applyMathConfigToUI();
   updateCustomWordStatus();
 }
 
@@ -170,6 +244,7 @@ function saveSettings() {
     eyeCare: state.theme === "eyecare",
     fxOn: state.fxOn,
     countdownSeconds: state.countdownSeconds,
+    mathConfig: state.mathConfig,
     customEnglish: state.customEnglish,
     customChinese: state.customChinese
   });
@@ -255,7 +330,7 @@ function generateSequence() {
 }
 
 function buildTargetLabels(sequence) {
-  return buildLabels(sequence, state.mode, state.difficulty);
+  return buildLabels(sequence, state.mode, state.difficulty, Math.random, state.mathConfig);
 }
 
 function createGrid() {
@@ -449,7 +524,8 @@ function scoreKeyFor(mode) {
     size: state.size,
     timerMode: state.timerMode,
     difficulty: state.difficulty,
-    countdownSeconds: state.countdownSeconds
+    countdownSeconds: state.countdownSeconds,
+    mathConfig: state.mathConfig
   });
 }
 
@@ -499,7 +575,10 @@ function renderBestStats() {
     const card = document.createElement("div");
     card.className = "stats-card";
     const title = document.createElement("strong");
-    title.textContent = `${label} · ${DIFFICULTY_LABEL[state.difficulty]}${timerSuffix}`;
+    const bucketLabel = mode === "math" && state.mathConfig.mode === "custom"
+      ? "自定义"
+      : DIFFICULTY_LABEL[state.difficulty];
+    title.textContent = `${label} · ${bucketLabel}${timerSuffix}`;
     const detail = document.createElement("div");
     detail.textContent = record ? `${formatTime(record.time)} / 错误 ${record.errors}` : "暂无成绩";
     card.append(title, detail);
@@ -681,6 +760,86 @@ function setupControls() {
       saveSettings();
     });
   });
+
+  const mathModeButtons = document.querySelectorAll(".segmented-btn[data-math-mode]");
+  mathModeButtons.forEach(button => {
+    button.addEventListener("click", () => {
+      state.mathConfig = normalizeMathConfig({
+        ...state.mathConfig,
+        mode: button.dataset.mathMode
+      });
+      applyMathConfigToUI();
+      saveSettings();
+      renderBestStats();
+    });
+  });
+
+  document.querySelectorAll(".math-preset[data-math-preset]").forEach(button => {
+    button.addEventListener("click", () => {
+      const preset = MATH_PRESETS.find(item => item.id === button.dataset.mathPreset);
+      if (!preset) return;
+      state.mathConfig = normalizeMathConfig({ mode: "custom", ...preset.config });
+      applyMathConfigToUI();
+      saveSettings();
+      renderBestStats();
+      showMathStatus(`已应用「${preset.label}」预设`);
+    });
+  });
+
+  document.querySelectorAll(".chip-btn[data-math-op]").forEach(button => {
+    button.addEventListener("click", () => {
+      const op = button.dataset.mathOp;
+      const ops = new Set(state.mathConfig.ops);
+      if (ops.has(op)) {
+        if (ops.size === 1) {
+          showMathStatus("至少保留一种运算", true);
+          return;
+        }
+        ops.delete(op);
+      } else {
+        ops.add(op);
+      }
+      state.mathConfig = normalizeMathConfig({
+        ...state.mathConfig,
+        ops: [...ops]
+      });
+      applyMathConfigToUI();
+      saveSettings();
+      renderBestStats();
+    });
+  });
+
+  document.getElementById("mathMaxNumber").addEventListener("change", (event) => {
+    state.mathConfig = normalizeMathConfig({
+      ...state.mathConfig,
+      maxNumber: Number(event.target.value)
+    });
+    applyMathConfigToUI();
+    saveSettings();
+    renderBestStats();
+  });
+
+  document.getElementById("mathParentheses").addEventListener("change", (event) => {
+    state.mathConfig = normalizeMathConfig({
+      ...state.mathConfig,
+      allowParentheses: event.target.checked
+    });
+    applyMathConfigToUI();
+    saveSettings();
+    renderBestStats();
+  });
+
+  document.getElementById("mathDecimal").addEventListener("change", (event) => {
+    state.mathConfig = normalizeMathConfig({
+      ...state.mathConfig,
+      allowDecimal: event.target.checked
+    });
+    applyMathConfigToUI();
+    saveSettings();
+    renderBestStats();
+  });
+
+  document.getElementById("mathPreviewRefresh").addEventListener("click", renderMathPreview);
 
   countdownSeconds.addEventListener("change", (event) => {
     state.countdownSeconds = clampCountdownSeconds(event.target.value);

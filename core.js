@@ -11,6 +11,55 @@
     1046.5, 1174.66, 1318.51, 1567.98, 1760.0, 2093.0
   ];
 
+  const MATH_OPS = ["add", "sub", "mul", "div", "mixed"];
+  const MATH_OP_LABELS = {
+    add: "加法",
+    sub: "减法",
+    mul: "乘法",
+    div: "除法",
+    mixed: "混合运算"
+  };
+  const MATH_MAX_NUMBERS = [10, 20, 50, 100, 200];
+  const MATH_PRESETS = [
+    {
+      id: "grade12",
+      label: "1–2 年级",
+      config: { ops: ["add", "sub"], maxNumber: 20, allowParentheses: false, allowDecimal: false }
+    },
+    {
+      id: "grade23",
+      label: "2–3 年级",
+      config: { ops: ["add", "sub", "mul"], maxNumber: 100, allowParentheses: false, allowDecimal: false }
+    },
+    {
+      id: "grade34",
+      label: "3–4 年级",
+      config: { ops: ["add", "sub", "mul", "div", "mixed"], maxNumber: 100, allowParentheses: false, allowDecimal: false }
+    },
+    {
+      id: "grade46",
+      label: "4–6 年级",
+      config: { ops: ["add", "sub", "mul", "div", "mixed"], maxNumber: 200, allowParentheses: true, allowDecimal: true }
+    }
+  ];
+
+  function normalizeMathConfig(raw) {
+    const source = raw && typeof raw === "object" ? raw : {};
+    const mode = source.mode === "custom" ? "custom" : "default";
+    const ops = Array.isArray(source.ops)
+      ? [...new Set(source.ops.filter(op => MATH_OPS.includes(op)))]
+      : [];
+    if (!ops.length) ops.push("add", "sub");
+    const maxNumber = MATH_MAX_NUMBERS.includes(Number(source.maxNumber)) ? Number(source.maxNumber) : 100;
+    return {
+      mode,
+      ops,
+      maxNumber,
+      allowParentheses: source.allowParentheses === true,
+      allowDecimal: source.allowDecimal === true
+    };
+  }
+
   function normalizeTheme(saved) {
     const source = saved && typeof saved === "object" ? saved : {};
     if (THEMES.includes(source.theme)) return source.theme;
@@ -122,8 +171,173 @@
     return randomSample(chinesePool, total, rng);
   }
 
+  // 根据家长自定义规则为某个目标数字生成算式
+  function customMathExpressionFor(value, config, rng = Math.random) {
+    const maxNumber = MATH_MAX_NUMBERS.includes(Number(config.maxNumber))
+      ? Number(config.maxNumber)
+      : 100;
+    // 防止 5×5 中 value 大于家长下限导致无解
+    const effectiveMax = Math.max(maxNumber, value + 5);
+    const ops = Array.isArray(config.ops)
+      ? config.ops.filter(op => MATH_OPS.includes(op))
+      : [];
+    if (!ops.length) ops.push("add", "sub");
+
+    const addition = () => {
+      if (value < 2) return null;
+      const a = randomInt(1, value - 1, rng);
+      return `${a} + ${value - a}`;
+    };
+
+    const subtraction = () => {
+      const maxB = Math.max(1, effectiveMax - value);
+      const cap = Math.max(1, Math.min(maxB, Math.max(5, Math.floor(effectiveMax / 2))));
+      const b = randomInt(1, cap, rng);
+      return `${value + b} - ${b}`;
+    };
+
+    const multiplication = () => {
+      const factorMax = maxNumber >= 100 ? 12 : 9;
+      const pairs = [];
+      for (let a = 2; a <= factorMax; a++) {
+        const b = value / a;
+        if (Number.isInteger(b) && b >= 2 && b <= factorMax) pairs.push([a, b]);
+      }
+      if (!pairs.length) return null;
+      const [a, b] = pickRandom(pairs, rng);
+      return `${a} × ${b}`;
+    };
+
+    const division = () => {
+      const maxDivisor = Math.min(9, Math.floor(effectiveMax / value));
+      if (maxDivisor < 2) return null;
+      const b = randomInt(2, maxDivisor, rng);
+      return `${value * b} ÷ ${b}`;
+    };
+
+    const productPlus = () => {
+      const options = [];
+      for (let a = 2; a <= 9; a++) {
+        for (let b = 2; b <= 9; b++) {
+          const product = a * b;
+          const c = value - product;
+          if (c >= 1 && c <= 9 && product <= effectiveMax) options.push([a, b, c]);
+        }
+      }
+      if (!options.length) return null;
+      const [a, b, c] = pickRandom(options, rng);
+      return `${a} × ${b} + ${c}`;
+    };
+
+    const productMinus = () => {
+      const options = [];
+      for (let a = 2; a <= 9; a++) {
+        for (let b = 2; b <= 9; b++) {
+          const product = a * b;
+          const c = product - value;
+          if (c >= 1 && c <= 9 && product <= effectiveMax) options.push([a, b, c]);
+        }
+      }
+      if (!options.length) return null;
+      const [a, b, c] = pickRandom(options, rng);
+      return `${a} × ${b} - ${c}`;
+    };
+
+    const addSubChain = () => {
+      const options = [];
+      const cap = Math.min(9, effectiveMax - 1);
+      for (let b = 1; b <= cap; b++) {
+        for (let c = 1; c <= cap; c++) {
+          const a = value - b + c;
+          if (a >= 1 && a <= effectiveMax && a + b <= effectiveMax) {
+            options.push([a, b, c]);
+          }
+        }
+      }
+      if (!options.length) return null;
+      const [a, b, c] = pickRandom(options, rng);
+      return `${a} + ${b} - ${c}`;
+    };
+
+    const productGroup = () => {
+      const options = [];
+      for (let a = 2; a <= 9; a++) {
+        if (value % a !== 0) continue;
+        const sum = value / a;
+        if (sum > effectiveMax) continue;
+        for (let b = 1; b < sum; b++) {
+          const c = sum - b;
+          if (b <= effectiveMax && c <= effectiveMax) options.push([a, b, c]);
+        }
+      }
+      if (!options.length) return null;
+      const [a, b, c] = pickRandom(options, rng);
+      return `${a} × （${b} + ${c}）`;
+    };
+
+    const sumDivided = () => {
+      const options = [];
+      for (let c = 2; c <= 9; c++) {
+        const sum = value * c;
+        if (sum > effectiveMax) continue;
+        for (let a = 1; a < sum; a++) {
+          const b = sum - a;
+          if (a <= effectiveMax && b <= effectiveMax) options.push([a, b, c]);
+        }
+      }
+      if (!options.length) return null;
+      const [a, b, c] = pickRandom(options, rng);
+      return `（${a} + ${b}）÷ ${c}`;
+    };
+
+    const decimalAdd = () => {
+      if (value < 2) return null;
+      const d = randomInt(1, 9, rng);
+      const aInt = randomInt(0, value - 2, rng);
+      const bInt = value - 1 - aInt;
+      return `${aInt}.${d} + ${bInt}.${10 - d}`;
+    };
+
+    const decimalSub = () => {
+      const maxBInt = Math.max(0, Math.min(9, effectiveMax - value - 1));
+      const bInt = randomInt(0, maxBInt, rng);
+      const d = randomInt(1, 9, rng);
+      return `${value + bInt}.${d} - ${bInt}.${d}`;
+    };
+
+    const candidates = [];
+    if (ops.includes("add")) candidates.push(addition);
+    if (ops.includes("sub")) candidates.push(subtraction);
+    if (ops.includes("mul")) candidates.push(multiplication);
+    if (ops.includes("div")) candidates.push(division);
+    if (ops.includes("mixed")) {
+      candidates.push(productPlus, productMinus, addSubChain);
+      if (config.allowParentheses === true) {
+        candidates.push(productGroup, sumDivided);
+      }
+    }
+    if (config.allowDecimal === true) {
+      if (ops.includes("add")) candidates.push(decimalAdd);
+      if (ops.includes("sub")) candidates.push(decimalSub);
+    }
+
+    for (const builder of shuffle(candidates, rng)) {
+      const expression = builder();
+      if (expression) return expression;
+    }
+    // 单一运算无解时（如只选乘法且目标为质数）回退到基础加减
+    for (const builder of [addition, subtraction]) {
+      const expression = builder();
+      if (expression) return expression;
+    }
+    return String(value);
+  }
+
   // 为某个目标数字生成一道结果等于它的算式
-  function mathExpressionFor(value, difficulty = "normal", rng = Math.random) {
+  function mathExpressionFor(value, difficulty = "normal", rng = Math.random, mathConfig = null) {
+    if (mathConfig && mathConfig.mode === "custom") {
+      return customMathExpressionFor(value, mathConfig, rng);
+    }
     const addition = () => {
       if (value < 2) return null;
       let a;
@@ -230,11 +444,11 @@
     return String(value);
   }
 
-  function buildTargetLabels(sequence, mode, difficulty = "normal", rng = Math.random) {
+  function buildTargetLabels(sequence, mode, difficulty = "normal", rng = Math.random, mathConfig = null) {
     if (mode !== "math") {
       return sequence.map(value => String(value));
     }
-    return sequence.map(value => `${mathExpressionFor(value, difficulty, rng)} = ?`);
+    return sequence.map(value => `${mathExpressionFor(value, difficulty, rng, mathConfig)} = ?`);
   }
 
   function formatTime(seconds) {
@@ -265,19 +479,27 @@
     return "★".repeat(score) + "☆".repeat(3 - score);
   }
 
-  function scoreKeyFor({ mode, size, timerMode, difficulty, countdownSeconds }) {
+  function scoreKeyFor({ mode, size, timerMode, difficulty, countdownSeconds, mathConfig }) {
+    const bucket = mode === "math" && mathConfig && mathConfig.mode === "custom"
+      ? "custom"
+      : difficulty;
     if (timerMode === "countdown") {
-      return `${mode}_${size}_countdown_${clampCountdownSeconds(countdownSeconds)}_${difficulty}`;
+      return `${mode}_${size}_countdown_${clampCountdownSeconds(countdownSeconds)}_${bucket}`;
     }
-    return `${mode}_${size}_${timerMode}_${difficulty}`;
+    return `${mode}_${size}_${timerMode}_${bucket}`;
   }
 
   const api = {
     ERROR_PENALTY_SECONDS,
     DIFFICULTY_LABEL,
     THEMES,
+    MATH_OPS,
+    MATH_OP_LABELS,
+    MATH_MAX_NUMBERS,
+    MATH_PRESETS,
     clampCountdownSeconds,
     normalizeTheme,
+    normalizeMathConfig,
     noteFrequencyForProgress,
     flattenWordBank,
     mergeWordPool,

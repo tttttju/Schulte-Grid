@@ -12,7 +12,8 @@
 | ✅ 已完成 | 倒计时秒数持久化与成绩按秒数分桶 | 详见第 4 节，提交 `41966f5` |
 | ✅ 已完成 | 设置项即时落盘、家长入口长按进度反馈、统一应用标题 | 提交 `41966f5` |
 | ✅ 已完成 | 清理合并 `README.md` 并建立 `doc/` 文档目录 | 提交 `eff4d3f` |
-| ✅ 已完成 | UI 与炫酷动效升级（双炫酷主题 + 柔和护眼 + 家长动效开关） | 详见 [doc/UI_UPGRADE_PLAN.md](UI_UPGRADE_PLAN.md)，已实现三套主题、HUD、粒子/礼花、动态音阶与结算动画 |
+| ✅ 已完成 | UI 与炫酷动效升级（双炫酷主题 + 柔和护眼 + 家长动效开关） | 详见 [doc/UI_UPGRADE_PLAN.md](UI_UPGRADE_PLAN.md)，提交 `2204aae`、`feccc34` |
+| ✅ 已完成 | 数学模式自定义难度（小学 1–6 年级计算范围 + 家长配置） | 详见 [doc/MATH_CUSTOM_DIFFICULTY_PLAN.md](MATH_CUSTOM_DIFFICULTY_PLAN.md)，已实现预设、多选运算、数值上限、括号/小数、实时预览与 `custom` 成绩分桶 |
 | ⬜ 待实现 | 英文词库按难度分级（`normal` / `hard`） | 详见第 3 节 |
 | ⬜ 待实现 | 最近成绩记录精确到分钟（`playedAt` + 兼容旧数据） | 详见第 5 节 |
 | ⬜ 待实现 | 暂停遮罩支持直接重开（`#overlayRestart`） | 详见第 6 节 |
@@ -45,6 +46,10 @@
 ### PR 3：自动化测试与 CI
 
 在现有 `tests/core.test.js` 基础上增加 Playwright E2E 开发依赖、端到端测试和 CI 配置，不修改游戏行为，无需提升 Service Worker 缓存版本。
+
+### PR 4：数学自定义出题（✅ 已完成）
+
+按 [doc/MATH_CUSTOM_DIFFICULTY_PLAN.md](MATH_CUSTOM_DIFFICULTY_PLAN.md) 实现数学模式自定义难度：年级预设、多选运算、数值上限、括号/一位小数、实时例题预览、`custom` 成绩分桶；`core.js` 增加归一化与自定义出题算法及单元测试，`CACHE` 升级至 `schulte-v6`。
 
 各 PR 分开交付，便于功能回归、视觉走查和测试配置独立审查。
 

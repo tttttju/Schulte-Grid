@@ -854,6 +854,11 @@ body.fx-off #ambientBg::after {
   transform: translateX(24px);
 }
 
+.switch input:disabled + .slider {
+  opacity: 0.45;
+  cursor: default;
+}
+
 select,
 input[type="number"],
 textarea {
@@ -893,6 +898,154 @@ textarea {
 
 .countdown-config input {
   width: 100px;
+}
+
+/* ---------- 数学自定义出题 ---------- */
+
+.math-config-group {
+  gap: 14px;
+}
+
+.math-custom-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 14px;
+  border-radius: 16px;
+  background: var(--segment-bg);
+  box-shadow: inset 0 0 0 1px var(--segment-border);
+}
+
+.math-custom-panel.is-hidden {
+  display: none;
+}
+
+.math-preset-row,
+.math-op-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.chip-btn {
+  border: 1px solid var(--segment-border);
+  background: rgba(255, 255, 255, 0.16);
+  color: var(--segment-text);
+  border-radius: 999px;
+  padding: 8px 13px;
+  font-size: 14px;
+  cursor: pointer;
+  user-select: none;
+  transition: background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease,
+    transform 0.15s ease, box-shadow 0.2s ease;
+}
+
+.chip-btn:hover {
+  background: rgba(255, 255, 255, 0.28);
+}
+
+.chip-btn.is-active {
+  border-color: transparent;
+  background: var(--primary-gradient);
+  color: #fff;
+  font-weight: 700;
+  box-shadow: 0 4px 14px var(--fx-glow);
+}
+
+.chip-btn:active {
+  transform: scale(0.96);
+}
+
+.chip-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+  box-shadow: none;
+}
+
+.math-config-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.math-config-label {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.math-number-row {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.math-number-row select {
+  width: 150px;
+}
+
+.math-toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 14px;
+  color: var(--text);
+}
+
+.math-toggle-row .switch {
+  flex: none;
+  transform: scale(0.88);
+  transform-origin: right center;
+}
+
+.math-status {
+  min-height: 19px;
+}
+
+.math-status.is-warning {
+  color: var(--error);
+  font-weight: 600;
+}
+
+.math-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 14px;
+  border: 1px solid var(--input-border);
+  background: var(--input-bg);
+}
+
+.math-preview-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.ghost-btn.small {
+  padding: 6px 11px;
+  border-radius: 10px;
+  font-size: 13px;
+}
+
+.math-preview-list {
+  display: grid;
+  gap: 6px;
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+
+.math-preview-item {
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: var(--segment-bg);
 }
 
 /* ---------- 暂停遮罩 ---------- */
@@ -1148,6 +1301,24 @@ body.fx-off .primary-btn::after {
 
   .theme-segmented {
     grid-template-columns: 1fr;
+  }
+
+  .math-mode-segmented {
+    grid-template-columns: 1fr;
+  }
+
+  .math-number-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .math-number-row select {
+    width: 100%;
+  }
+
+  .math-toggle-row .switch {
+    transform: scale(0.95);
+    transform-origin: right center;
   }
 
   .result-stars .star {

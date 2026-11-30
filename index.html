@@ -143,6 +143,64 @@
           </select>
           <p class="hint">数学模式下，难度同时决定运算类型：简单为加减，标准加入乘法，挑战包含除法、乘法与混合运算。</p>
         </div>
+        <div class="form-group math-config-group">
+          <label>数学出题规则</label>
+          <div class="segmented math-mode-segmented" role="tablist" aria-label="数学出题规则">
+            <button class="segmented-btn is-active" role="tab" aria-selected="true" data-math-mode="default">默认（跟随难度）</button>
+            <button class="segmented-btn" role="tab" aria-selected="false" data-math-mode="custom">自定义（小学范围）</button>
+          </div>
+          <p class="hint">默认模式跟随上方「难度」；自定义模式可单独设置运算类型、数值上限与进阶选项，成绩单独记录。</p>
+          <div id="mathCustomPanel" class="math-custom-panel is-hidden">
+            <div class="math-preset-row" role="group" aria-label="年级预设">
+              <button class="chip-btn math-preset" type="button" data-math-preset="grade12">1–2 年级</button>
+              <button class="chip-btn math-preset" type="button" data-math-preset="grade23">2–3 年级</button>
+              <button class="chip-btn math-preset" type="button" data-math-preset="grade34">3–4 年级</button>
+              <button class="chip-btn math-preset" type="button" data-math-preset="grade46">4–6 年级</button>
+            </div>
+            <div class="math-config-block">
+              <span class="math-config-label">运算类型</span>
+              <div class="math-op-row" role="group" aria-label="运算类型">
+                <button class="chip-btn is-active" type="button" data-math-op="add" aria-pressed="true">加法</button>
+                <button class="chip-btn is-active" type="button" data-math-op="sub" aria-pressed="true">减法</button>
+                <button class="chip-btn" type="button" data-math-op="mul" aria-pressed="false">乘法</button>
+                <button class="chip-btn" type="button" data-math-op="div" aria-pressed="false">除法</button>
+                <button class="chip-btn" type="button" data-math-op="mixed" aria-pressed="false">混合运算</button>
+              </div>
+            </div>
+            <div class="math-config-block math-number-row">
+              <label for="mathMaxNumber">数值上限</label>
+              <select id="mathMaxNumber">
+                <option value="10">10 以内</option>
+                <option value="20">20 以内</option>
+                <option value="50">50 以内</option>
+                <option value="100" selected>100 以内</option>
+                <option value="200">200 以内</option>
+              </select>
+            </div>
+            <div class="math-toggle-row">
+              <span>混合运算含括号</span>
+              <label class="switch">
+                <input id="mathParentheses" type="checkbox" />
+                <span class="slider"></span>
+              </label>
+            </div>
+            <div class="math-toggle-row">
+              <span>含一位小数凑整</span>
+              <label class="switch">
+                <input id="mathDecimal" type="checkbox" />
+                <span class="slider"></span>
+              </label>
+            </div>
+            <p class="hint math-status" id="mathConfigStatus" aria-live="polite"></p>
+            <div class="math-preview">
+              <div class="math-preview-head">
+                <span>例题预览</span>
+                <button id="mathPreviewRefresh" class="ghost-btn small" type="button">换一批</button>
+              </div>
+              <div id="mathPreview" class="math-preview-list"></div>
+            </div>
+          </div>
+        </div>
         <div class="form-group">
           <label>英文大小写</label>
           <select id="caseSelect">
