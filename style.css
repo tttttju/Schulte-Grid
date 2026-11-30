@@ -550,6 +550,72 @@ body.fx-off #ambientBg::after {
   color: var(--primary);
 }
 
+.game-target.is-image-target {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.game-target.is-image-target #targetValue {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.target-visual {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  border-radius: 14px;
+  background: var(--cell-bg);
+  border: 1px solid var(--cell-border);
+  box-shadow: 0 4px 0 var(--cell-edge), var(--shadow-soft), inset 0 1px 0 rgba(255, 255, 255, 0.7);
+  flex: none;
+}
+
+.target-visual img,
+.target-visual svg {
+  display: block;
+  width: 42px;
+  height: 42px;
+  object-fit: contain;
+}
+
+.target-emoji {
+  font-size: 38px;
+  line-height: 1;
+}
+
+.target-hint {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.game-target.is-image-target .target-hint {
+  color: var(--muted);
+  font-weight: 700;
+}
+
+@media (min-width: 900px) {
+  .target-visual {
+    width: 64px;
+    height: 64px;
+  }
+
+  .target-visual img,
+  .target-visual svg {
+    width: 48px;
+    height: 48px;
+  }
+
+  .target-emoji {
+    font-size: 44px;
+  }
+}
+
 .game-target.is-popping {
   animation: targetPop 0.18s ease;
 }
@@ -654,6 +720,14 @@ body.fx-off #ambientBg::after {
 
 .grid button.long-text {
   font-size: clamp(12px, 1.8vw, 20px);
+}
+
+.grid button.english-cell {
+  font-size: clamp(12px, 1.7vw, 20px);
+}
+
+.grid button.english-cell.long-text {
+  font-size: clamp(10px, 1.4vw, 17px);
 }
 
 .grid button.zh-text {
@@ -1291,6 +1365,21 @@ body.fx-off .primary-btn::after {
   /* 横屏时限制方形网格高度，避免 5×5 需要滚动才能看到最后一行 */
   .grid {
     max-width: min(720px, calc(100vh - 270px));
+  }
+
+  /* 图像目标徽章增加 HUD 高度，进一步压缩棋盘上限 */
+  body.is-image-target .grid {
+    max-width: min(720px, calc(100vh - 296px));
+  }
+
+  /* 横屏 5×5 单元格更窄，英语单词单独缩小避免断词 */
+  .grid.grid-5 button.english-cell {
+    font-size: clamp(11px, 1.45vw, 17px);
+  }
+
+  .grid.grid-5 button.english-cell.long-text {
+    font-size: clamp(8px, 1.05vw, 13px);
+    letter-spacing: -0.01em;
   }
 }
 
