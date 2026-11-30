@@ -87,6 +87,159 @@ test("mergeWordPool flattens categorized word banks and deduplicates", () => {
   assert.deepEqual(pool, ["猫", "狗", "鸟", "鱼"]);
 });
 
+test("normalizeEnglishStyle validates styles", () => {
+  assert.equal(core.normalizeEnglishStyle("match"), "match");
+  assert.equal(core.normalizeEnglishStyle("en2zh"), "en2zh");
+  assert.equal(core.normalizeEnglishStyle("zh2en"), "zh2en");
+  assert.equal(core.normalizeEnglishStyle("nope"), "match");
+  assert.equal(core.normalizeEnglishStyle(undefined), "match");
+});
+
+test("parseCustomEnglishEntries supports old and translated formats", () => {
+  assert.deepEqual(
+    core.parseCustomEnglishEntries("Apple, rocket; cat"),
+    [
+      { word: "apple", zh: "" },
+      { word: "rocket", zh: "" },
+      { word: "cat", zh: "" }
+    ]
+  );
+  assert.deepEqual(
+    core.parseCustomEnglishEntries(
+      "rocket=火箭\nplanet:行星\ndolphin 海豚\nstar\napple：苹果\nbad=太长太长太长太长\nx=1"
+    ),
+    [
+      { word: "rocket", zh: "火箭" },
+      { word: "planet", zh: "行星" },
+      { word: "dolphin", zh: "海豚" },
+      { word: "star", zh: "" },
+      { word: "apple", zh: "苹果" }
+    ]
+  );
+  assert.deepEqual(
+    core.parseCustomEnglishEntries("moon\nmoon=月亮"),
+    [{ word: "moon", zh: "月亮" }]
+  );
+});
+
+test("mergeEnglishEntries handles legacy strings and strict translation uniqueness", () => {
+  const builtin = {
+    common: [
+      { word: "apple", zh: "苹果" },
+      { word: "star", zh: "星星" },
+      "ball"
+    ]
+  };
+  const custom = [
+    { word: "apple", zh: "果果" },
+    { word: "star", zh: "" },
+    { word: "rocket", zh: "火箭" },
+    { word: "planet", zh: "星星" }
+  ];
+  assert.deepEqual(core.mergeEnglishEntries(builtin, custom), [
+    { word: "apple", zh: "果果" },
+    { word: "star", zh: "" },
+    { word: "ball", zh: "" },
+    { word: "rocket", zh: "火箭" },
+    { word: "planet", zh: "星星" }
+  ]);
+  const translated = core.mergeEnglishEntries(builtin, custom, { requireTranslation: true });
+  assert.deepEqual(translated, [
+    { word: "apple", zh: "果果" },
+    { word: "rocket", zh: "火箭" },
+    { word: "planet", zh: "星星" }
+  ]);
+  // 英文单词与中文释义均唯一
+  assert.equal(new Set(translated.map(entry => entry.word)).size, translated.length);
+  assert.equal(new Set(translated.map(entry => entry.zh)).size, translated.length);
+});
+
+test("generateEnglishRound builds aligned board content and targets", () => {
+  const pairs = Array.from({ length: 30 }, (_, index) => ({
+    word: String.fromCharCode(97 + index) + "x",
+    zh: String.fromCharCode(0x4e00 + index)
+  }));
+  const zhSet = new Set(pairs.map(entry => entry.zh));
+  const wordToZh = new Map(pairs.map(entry => [entry.word, entry.zh]));
+
+  const match = core.generateEnglishRound({
+    size: 3, difficulty: "easy", englishStyle: "match", entries: pairs
+  });
+  assert.deepEqual(match.sequence, ["A", "B", "C", "D", "E", "F", "G", "H", "I"]);
+  assert.deepEqual(match.targetLabels, match.sequence);
+
+  for (let round = 0; round < 20; round++) {
+    const en2zh = core.generateEnglishRound({
+      size: 5, difficulty: "easy", letterCase: "upper", englishStyle: "en2zh", entries: pairs
+    });
+    assert.equal(en2zh.sequence.length, 25);
+    assert.equal(new Set(en2zh.sequence).size, 25);
+    assert.equal(new Set(en2zh.targetLabels).size, 25);
+    en2zh.sequence.forEach(zh => assert.ok(zhSet.has(zh)));
+    en2zh.targetLabels.forEach(word => {
+      assert.ok(wordToZh.has(word.toLowerCase()), `unknown word ${word}`);
+      const index = en2zh.targetLabels.indexOf(word);
+      assert.equal(en2zh.sequence[index], wordToZh.get(word.toLowerCase()));
+    });
+
+    const zh2en = core.generateEnglishRound({
+      size: 5, difficulty: "easy", letterCase: "lower", englishStyle: "zh2en", entries: pairs
+    });
+    assert.equal(zh2en.sequence.length, 25);
+    assert.equal(new Set(zh2en.sequence).size, 25);
+    assert.equal(new Set(zh2en.targetLabels).size, 25);
+    zh2en.sequence.forEach(word => {
+      assert.equal(word, word.toLowerCase());
+      assert.ok(wordToZh.has(word));
+    });
+    zh2en.targetLabels.forEach(zh => assert.ok(zhSet.has(zh)));
+  }
+});
+
+test("generateEnglishRound keeps match-mode word behavior", () => {
+  const entries = [
+    { word: "apple", zh: "苹果" },
+    { word: "rocket", zh: "" },
+    { word: "moon", zh: "月亮" }
+  ];
+  const round = core.generateEnglishRound({
+    size: 3, difficulty: "normal", letterCase: "lower", englishStyle: "match", entries
+  });
+  assert.equal(round.sequence.length, 9);
+  assert.deepEqual(round.targetLabels, round.sequence);
+  round.sequence.forEach(word => assert.equal(word, word.toLowerCase()));
+});
+
+test("scoreKeyFor isolates translated english styles", () => {
+  const base = { mode: "english", size: 4, timerMode: "countup", difficulty: "normal" };
+  assert.equal(core.scoreKeyFor(base), "english_4_countup_normal");
+  assert.equal(core.scoreKeyFor({ ...base, englishStyle: "match" }), "english_4_countup_normal");
+  assert.equal(core.scoreKeyFor({ ...base, englishStyle: "en2zh" }), "english_en2zh_4_countup_normal");
+  assert.equal(
+    core.scoreKeyFor({ ...base, timerMode: "countdown", countdownSeconds: 60, englishStyle: "zh2en" }),
+    "english_zh2en_4_countdown_60_normal"
+  );
+  assert.equal(
+    core.scoreKeyFor({ ...base, mode: "number", englishStyle: "en2zh" }),
+    "number_4_countup_normal"
+  );
+});
+
+test("calculateStars relaxes time thresholds for translated english", () => {
+  assert.equal(
+    core.calculateStars({ time: 55, errors: 0, size: 4, difficulty: "normal", mode: "english", englishStyle: "match" }),
+    "★★☆"
+  );
+  assert.equal(
+    core.calculateStars({ time: 55, errors: 0, size: 4, difficulty: "normal", mode: "english", englishStyle: "en2zh" }),
+    "★★★"
+  );
+  assert.equal(
+    core.calculateStars({ time: 62, errors: 0, size: 4, difficulty: "normal", mode: "english", englishStyle: "zh2en" }),
+    "★★★"
+  );
+});
+
 test("generateSequence handles all modes and difficulties", () => {
   assert.deepEqual(
     core.generateSequence({ mode: "number", size: 3, difficulty: "normal" }),

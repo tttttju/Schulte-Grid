@@ -40,6 +40,15 @@
             <button class="segmented-btn" role="tab" aria-selected="false" data-mode="chinese">汉字模式</button>
           </div>
         </div>
+        <div id="englishStyleConfig" class="form-group english-style-config is-hidden">
+          <label>英文玩法</label>
+          <div class="segmented english-style-segmented" role="tablist" aria-label="英文玩法">
+            <button class="segmented-btn is-active" role="tab" aria-selected="true" data-english-style="match">找相同词</button>
+            <button class="segmented-btn" role="tab" aria-selected="false" data-english-style="en2zh">看英找中</button>
+            <button class="segmented-btn" role="tab" aria-selected="false" data-english-style="zh2en">看中找英</button>
+          </div>
+          <p class="hint">看英找中：顶部显示英文，点击对应中文；看中找英：顶部显示中文，点击对应英文。</p>
+        </div>
         <div class="form-group">
           <label>网格大小</label>
           <div class="segmented" role="tablist" aria-label="网格大小">
@@ -210,8 +219,8 @@
         </div>
         <div class="form-group">
           <label for="customEnglish">自定义英文单词</label>
-          <textarea id="customEnglish" rows="3" placeholder="每行一个英文单词，例如：rocket"></textarea>
-          <p class="hint">追加到内置英文词库，仅标准/挑战难度使用；支持换行或逗号分隔。</p>
+          <textarea id="customEnglish" rows="3" placeholder="每行一个，例如：rocket=火箭"></textarea>
+          <p class="hint">支持「单词=中文」格式（如 rocket=火箭）；不写中文的词仅用于「找相同词」模式；支持换行或逗号分隔。</p>
         </div>
         <div class="form-group">
           <label for="customChinese">自定义汉字</label>
