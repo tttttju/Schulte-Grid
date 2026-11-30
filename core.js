@@ -20,6 +20,73 @@
     mixed: "混合运算"
   };
   const MATH_MAX_NUMBERS = [10, 20, 50, 100, 200];
+  const ENGLISH_STYLES = ["match", "en2zh", "zh2en"];
+  const CHINESE_STYLES = ["match", "hanzi2pinyin", "pinyin2hanzi"];
+
+  function normalizeEnglishStyle(value) {
+    return ENGLISH_STYLES.includes(value) ? value : "match";
+  }
+
+  function normalizeChineseStyle(value) {
+    return CHINESE_STYLES.includes(value) ? value : "match";
+  }
+
+  const TONE_MARK_TABLE = {
+    1: { a: "ā", o: "ō", e: "ē", i: "ī", u: "ū", "ü": "ǖ" },
+    2: { a: "á", o: "ó", e: "é", i: "í", u: "ú", "ü": "ǘ" },
+    3: { a: "ǎ", o: "ǒ", e: "ě", i: "ǐ", u: "ǔ", "ü": "ǚ" },
+    4: { a: "à", o: "ò", e: "è", i: "ì", u: "ù", "ü": "ǜ" }
+  };
+  const PINYIN_MARKED_VOWELS = /[āáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜ]/;
+  const PINYIN_SYLLABLE = /^[a-züāáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜ]+$/;
+
+  function applyToneMark(syllable, tone) {
+    const marks = TONE_MARK_TABLE[tone];
+    if (!marks) return "";
+    let index = -1;
+    if (syllable.includes("a")) index = syllable.indexOf("a");
+    else if (syllable.includes("o")) index = syllable.indexOf("o");
+    else if (syllable.includes("e")) index = syllable.indexOf("e");
+    else if (syllable.includes("iu")) index = syllable.indexOf("iu") + 1;
+    else if (syllable.includes("ui")) index = syllable.indexOf("ui") + 1;
+    else if (syllable.includes("ü")) index = syllable.indexOf("ü");
+    else if (syllable.includes("i")) index = syllable.indexOf("i");
+    else if (syllable.includes("u")) index = syllable.indexOf("u");
+    else return "";
+    const marked = marks[syllable[index]];
+    if (!marked) return "";
+    return syllable.slice(0, index) + marked + syllable.slice(index + 1);
+  }
+
+  // 数字声调 -> 标准带调拼音；多音节用空格分隔
+  function formatTonePinyin(raw) {
+    let text = String(raw ?? "").trim().toLowerCase();
+    if (!text) return "";
+    text = text.replace(/u:/g, "ü").replace(/v/g, "ü");
+    const syllables = text.split(/\s+/).filter(Boolean);
+    if (!syllables.length) return "";
+    const result = [];
+    for (const original of syllables) {
+      const hasMark = PINYIN_MARKED_VOWELS.test(original);
+      const digitMatch = original.match(/([1-5])$/);
+      const tone = digitMatch ? Number(digitMatch[1]) : 0;
+      const syllable = digitMatch ? original.slice(0, -1) : original;
+      if (hasMark) {
+        if (digitMatch || !PINYIN_SYLLABLE.test(syllable)) return "";
+        result.push(syllable);
+        continue;
+      }
+      if (!/^[a-zü]+$/.test(syllable)) return "";
+      if (tone >= 1 && tone <= 4) {
+        const marked = applyToneMark(syllable, tone);
+        if (!marked) return "";
+        result.push(marked);
+      } else {
+        result.push(syllable);
+      }
+    }
+    return result.join(" ");
+  }
   const MATH_PRESETS = [
     {
       id: "grade12",
@@ -106,6 +173,158 @@
       words.push(normalized);
     });
     return words;
+  }
+
+  function normalizeEnglishEntry(item) {
+    if (typeof item === "string") {
+      const word = item.trim().toLowerCase();
+      if (!/^[a-z]{1,20}$/.test(word)) return null;
+      return { word, zh: "" };
+    }
+    if (item && typeof item === "object") {
+      const word = String(item.word ?? "").trim().toLowerCase();
+      const zh = String(item.zh ?? "").trim();
+      if (!/^[a-z]{1,20}$/.test(word)) return null;
+      if (zh && !/^[㐀-鿿]{1,6}$/u.test(zh)) return null;
+      return { word, zh };
+    }
+    return null;
+  }
+
+  function flattenEnglishEntrySource(entry) {
+    if (!entry) return [];
+    const values = Array.isArray(entry) ? entry : Object.values(entry).flat();
+    return values.map(normalizeEnglishEntry).filter(Boolean);
+  }
+
+  // 解析家长自定义英文：兼容纯单词，以及 word=中文 / word:中文 / word 中文
+  function parseCustomEnglishEntries(text) {
+    const map = new Map();
+    String(text || "").split(/[\n,，、;；]+/).forEach(chunk => {
+      const entry = chunk.trim();
+      if (!entry) return;
+      const parts = entry.replace(/[=:：]/g, " ").trim().split(/\s+/);
+      if (!parts.length || parts.length > 2) return;
+      const word = parts[0].toLowerCase();
+      const zh = parts[1] || "";
+      if (!/^[a-z]{1,20}$/.test(word)) return;
+      if (zh && !/^[㐀-鿿]{1,6}$/u.test(zh)) return;
+      const existing = map.get(word);
+      // 后输入的中文释义优先；纯单词不会覆盖已有释义
+      if (!existing || zh) map.set(word, { word, zh });
+    });
+    return [...map.values()];
+  }
+
+  function mergeEnglishEntries(builtinEntry, customEntries = [], options = {}) {
+    const requireTranslation = options.requireTranslation === true;
+    const byWord = new Map();
+    flattenEnglishEntrySource(builtinEntry).forEach(entry => {
+      if (!byWord.has(entry.word)) byWord.set(entry.word, entry);
+    });
+    (Array.isArray(customEntries) ? customEntries : []).forEach(raw => {
+      const entry = normalizeEnglishEntry(raw);
+      if (!entry) return;
+      // 自定义词条按单词整体覆盖内置词条（不写翻译即从翻译模式中排除）
+      byWord.set(entry.word, entry);
+    });
+
+    let entries = [...byWord.values()];
+    if (requireTranslation) {
+      const seenZh = new Set();
+      entries = entries.filter(entry => {
+        if (!entry.zh || seenZh.has(entry.zh)) return false;
+        seenZh.add(entry.zh);
+        return true;
+      });
+    }
+    return entries;
+  }
+
+  function normalizeChineseEntry(item) {
+    let text = "";
+    let pinyin = "";
+    if (typeof item === "string") {
+      text = item.trim();
+    } else if (item && typeof item === "object") {
+      text = String(item.text ?? "").trim();
+      pinyin = String(item.pinyin ?? "").trim();
+    } else {
+      return null;
+    }
+    if (!/^[㐀-鿿]{1,4}$/u.test(text)) return null;
+    if (pinyin) {
+      pinyin = formatTonePinyin(pinyin);
+      if (!pinyin) return null;
+    }
+    return { text, pinyin };
+  }
+
+  function flattenChineseEntrySource(entry) {
+    if (!entry) return [];
+    const values = Array.isArray(entry) ? entry : Object.values(entry).flat();
+    return values.map(normalizeChineseEntry).filter(Boolean);
+  }
+
+  // 解析家长自定义汉字：兼容纯汉字，以及 狮=shī / 绿=lv4 / 大熊猫 da4 xiong2 mao1
+  function parseCustomChineseEntries(text) {
+    const map = new Map();
+    const addEntry = (hanzi, pinyin) => {
+      const existing = map.get(hanzi);
+      if (!existing) {
+        map.set(hanzi, { text: hanzi, pinyin });
+      } else if (pinyin) {
+        map.set(hanzi, { text: hanzi, pinyin });
+      }
+    };
+    String(text || "").split(/[\n,，、;；]+/).forEach(chunk => {
+      const entry = chunk.trim();
+      if (!entry) return;
+      const match = entry.match(/^([㐀-鿿]{1,4})\s*(?:[=:：]\s*|\s+)?(.*)$/u);
+      if (!match) return;
+      const hanzi = match[1];
+      const rest = match[2].trim();
+      if (!rest) {
+        addEntry(hanzi, "");
+        return;
+      }
+      // 兼容旧写法：空格分隔的多个无拼音汉字
+      if (/^[㐀-鿿\s]+$/u.test(rest)) {
+        [hanzi, ...rest.split(/\s+/).filter(Boolean)].forEach(part => {
+          if (/^[㐀-鿿]{1,4}$/u.test(part)) addEntry(part, "");
+        });
+        return;
+      }
+      const pinyin = formatTonePinyin(rest);
+      if (!pinyin) return;
+      addEntry(hanzi, pinyin);
+    });
+    return [...map.values()];
+  }
+
+  function mergeChineseEntries(builtinEntry, customEntries = [], options = {}) {
+    const requirePinyin = options.requirePinyin === true;
+    const byText = new Map();
+    flattenChineseEntrySource(builtinEntry).forEach(entry => {
+      if (!byText.has(entry.text)) byText.set(entry.text, entry);
+    });
+    (Array.isArray(customEntries) ? customEntries : []).forEach(raw => {
+      const entry = normalizeChineseEntry(raw);
+      if (!entry) return;
+      // 自定义项按汉字整体覆盖内置项：不写拼音即从拼音模式中排除
+      byText.set(entry.text, entry);
+    });
+
+    let entries = [...byText.values()];
+    if (requirePinyin) {
+      const seenPinyin = new Set();
+      entries = entries.filter(entry => {
+        if (!entry.pinyin || seenPinyin.has(entry.pinyin)) return false;
+        seenPinyin.add(entry.pinyin);
+        return true;
+      });
+    }
+    return entries;
   }
 
   function shuffle(array, rng = Math.random) {
@@ -451,6 +670,94 @@
     return sequence.map(value => `${mathExpressionFor(value, difficulty, rng, mathConfig)} = ?`);
   }
 
+  function generateEnglishRound({
+    size,
+    difficulty = "normal",
+    letterCase = "upper",
+    englishStyle = "match",
+    entries = [],
+    rng = Math.random
+  } = {}) {
+    const style = normalizeEnglishStyle(englishStyle);
+    const total = size * size;
+    const normalized = (Array.isArray(entries) ? entries : [])
+      .map(normalizeEnglishEntry)
+      .filter(Boolean);
+    const applyCase = word => (letterCase === "upper" ? word.toUpperCase() : word.toLowerCase());
+
+    if (style === "match") {
+      const sequence = generateSequence({
+        mode: "english",
+        size,
+        difficulty,
+        letterCase,
+        englishPool: normalized.map(entry => entry.word),
+        rng
+      });
+      return { sequence, targetLabels: sequence.map(value => String(value)) };
+    }
+
+    const seenZh = new Set();
+    const translated = [];
+    normalized.forEach(entry => {
+      if (!entry.zh || seenZh.has(entry.zh)) return;
+      seenZh.add(entry.zh);
+      translated.push(entry);
+    });
+    const picked = randomSample(translated, total, rng);
+
+    if (style === "en2zh") {
+      return {
+        sequence: picked.map(entry => entry.zh),
+        targetLabels: picked.map(entry => applyCase(entry.word))
+      };
+    }
+    return {
+      sequence: picked.map(entry => applyCase(entry.word)),
+      targetLabels: picked.map(entry => entry.zh)
+    };
+  }
+
+  function generateChineseRound({ size, chineseStyle = "match", entries = [], rng = Math.random } = {}) {
+    const style = normalizeChineseStyle(chineseStyle);
+    const total = size * size;
+    const normalized = (Array.isArray(entries) ? entries : [])
+      .map(normalizeChineseEntry)
+      .filter(Boolean);
+
+    if (style === "match") {
+      const seenText = new Set();
+      const texts = [];
+      normalized.forEach(entry => {
+        if (seenText.has(entry.text)) return;
+        seenText.add(entry.text);
+        texts.push(entry.text);
+      });
+      const sequence = randomSample(texts, total, rng);
+      return { sequence, targetLabels: sequence.map(value => String(value)) };
+    }
+
+    const seenPinyin = new Set();
+    const pool = [];
+    normalized.forEach(entry => {
+      if (!entry.pinyin || seenPinyin.has(entry.pinyin)) return;
+      seenPinyin.add(entry.pinyin);
+      pool.push(entry);
+    });
+    const picked = randomSample(pool, total, rng);
+
+    if (style === "hanzi2pinyin") {
+      return {
+        sequence: picked.map(entry => entry.pinyin),
+        targetLabels: picked.map(entry => entry.text)
+      };
+    }
+    return {
+      sequence: picked.map(entry => entry.text),
+      targetLabels: picked.map(entry => entry.pinyin)
+    };
+  }
+
   function formatTime(seconds) {
     const safe = Math.max(0, Math.floor(seconds));
     const min = String(Math.floor(safe / 60)).padStart(2, "0");
@@ -464,11 +771,21 @@
     return Math.max(0, now - startTime - pausedMs + penaltyMs);
   }
 
-  function calculateStars({ time, errors, size, difficulty = "normal", mode = "number" }) {
+  function calculateStars({
+    time,
+    errors,
+    size,
+    difficulty = "normal",
+    mode = "number",
+    englishStyle = "match",
+    chineseStyle = "match"
+  }) {
     const cells = size * size;
     const difficultyMultiplier = difficulty === "easy" ? 1.2 : difficulty === "hard" ? 0.85 : 1;
-    // 数学模式多一步心算，时间阈值相应放宽
-    const modeMultiplier = mode === "math" ? 1.5 : 1;
+    const translatedEnglish = mode === "english" && normalizeEnglishStyle(englishStyle) !== "match";
+    const translatedChinese = mode === "chinese" && normalizeChineseStyle(chineseStyle) !== "match";
+    // 数学模式多一步心算，翻译/拼音配对多一步联想，时间阈值相应放宽
+    const modeMultiplier = mode === "math" ? 1.5 : (translatedEnglish || translatedChinese) ? 1.3 : 1;
     const multiplier = difficultyMultiplier * modeMultiplier;
     let score = 3;
     if (time > cells * 3 * multiplier) score -= 1;
@@ -479,14 +796,22 @@
     return "★".repeat(score) + "☆".repeat(3 - score);
   }
 
-  function scoreKeyFor({ mode, size, timerMode, difficulty, countdownSeconds, mathConfig }) {
+  function scoreKeyFor({ mode, size, timerMode, difficulty, countdownSeconds, mathConfig, englishStyle, chineseStyle }) {
     const bucket = mode === "math" && mathConfig && mathConfig.mode === "custom"
       ? "custom"
       : difficulty;
-    if (timerMode === "countdown") {
-      return `${mode}_${size}_countdown_${clampCountdownSeconds(countdownSeconds)}_${bucket}`;
+    const englishStyleValue = normalizeEnglishStyle(englishStyle);
+    const chineseStyleValue = normalizeChineseStyle(chineseStyle);
+    let modePart = mode;
+    if (mode === "english" && englishStyleValue !== "match") {
+      modePart = `english_${englishStyleValue}`;
+    } else if (mode === "chinese" && chineseStyleValue !== "match") {
+      modePart = `chinese_${chineseStyleValue}`;
     }
-    return `${mode}_${size}_${timerMode}_${bucket}`;
+    if (timerMode === "countdown") {
+      return `${modePart}_${size}_countdown_${clampCountdownSeconds(countdownSeconds)}_${bucket}`;
+    }
+    return `${modePart}_${size}_${timerMode}_${bucket}`;
   }
 
   const api = {
@@ -497,16 +822,27 @@
     MATH_OP_LABELS,
     MATH_MAX_NUMBERS,
     MATH_PRESETS,
+    ENGLISH_STYLES,
+    CHINESE_STYLES,
     clampCountdownSeconds,
     normalizeTheme,
     normalizeMathConfig,
+    normalizeEnglishStyle,
+    normalizeChineseStyle,
+    formatTonePinyin,
     noteFrequencyForProgress,
     flattenWordBank,
     mergeWordPool,
     parseCustomWords,
+    parseCustomEnglishEntries,
+    parseCustomChineseEntries,
+    mergeEnglishEntries,
+    mergeChineseEntries,
     shuffle,
     randomSample,
     generateSequence,
+    generateEnglishRound,
+    generateChineseRound,
     mathExpressionFor,
     buildTargetLabels,
     formatTime,

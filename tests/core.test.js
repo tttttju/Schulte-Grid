@@ -87,6 +87,334 @@ test("mergeWordPool flattens categorized word banks and deduplicates", () => {
   assert.deepEqual(pool, ["猫", "狗", "鸟", "鱼"]);
 });
 
+test("normalizeEnglishStyle validates styles", () => {
+  assert.equal(core.normalizeEnglishStyle("match"), "match");
+  assert.equal(core.normalizeEnglishStyle("en2zh"), "en2zh");
+  assert.equal(core.normalizeEnglishStyle("zh2en"), "zh2en");
+  assert.equal(core.normalizeEnglishStyle("nope"), "match");
+  assert.equal(core.normalizeEnglishStyle(undefined), "match");
+});
+
+test("parseCustomEnglishEntries supports old and translated formats", () => {
+  assert.deepEqual(
+    core.parseCustomEnglishEntries("Apple, rocket; cat"),
+    [
+      { word: "apple", zh: "" },
+      { word: "rocket", zh: "" },
+      { word: "cat", zh: "" }
+    ]
+  );
+  assert.deepEqual(
+    core.parseCustomEnglishEntries(
+      "rocket=火箭\nplanet:行星\ndolphin 海豚\nstar\napple：苹果\nbad=太长太长太长太长\nx=1"
+    ),
+    [
+      { word: "rocket", zh: "火箭" },
+      { word: "planet", zh: "行星" },
+      { word: "dolphin", zh: "海豚" },
+      { word: "star", zh: "" },
+      { word: "apple", zh: "苹果" }
+    ]
+  );
+  assert.deepEqual(
+    core.parseCustomEnglishEntries("moon\nmoon=月亮"),
+    [{ word: "moon", zh: "月亮" }]
+  );
+});
+
+test("mergeEnglishEntries handles legacy strings and strict translation uniqueness", () => {
+  const builtin = {
+    common: [
+      { word: "apple", zh: "苹果" },
+      { word: "star", zh: "星星" },
+      "ball"
+    ]
+  };
+  const custom = [
+    { word: "apple", zh: "果果" },
+    { word: "star", zh: "" },
+    { word: "rocket", zh: "火箭" },
+    { word: "planet", zh: "星星" }
+  ];
+  assert.deepEqual(core.mergeEnglishEntries(builtin, custom), [
+    { word: "apple", zh: "果果" },
+    { word: "star", zh: "" },
+    { word: "ball", zh: "" },
+    { word: "rocket", zh: "火箭" },
+    { word: "planet", zh: "星星" }
+  ]);
+  const translated = core.mergeEnglishEntries(builtin, custom, { requireTranslation: true });
+  assert.deepEqual(translated, [
+    { word: "apple", zh: "果果" },
+    { word: "rocket", zh: "火箭" },
+    { word: "planet", zh: "星星" }
+  ]);
+  // 英文单词与中文释义均唯一
+  assert.equal(new Set(translated.map(entry => entry.word)).size, translated.length);
+  assert.equal(new Set(translated.map(entry => entry.zh)).size, translated.length);
+});
+
+test("generateEnglishRound builds aligned board content and targets", () => {
+  const pairs = Array.from({ length: 30 }, (_, index) => ({
+    word: String.fromCharCode(97 + index) + "x",
+    zh: String.fromCharCode(0x4e00 + index)
+  }));
+  const zhSet = new Set(pairs.map(entry => entry.zh));
+  const wordToZh = new Map(pairs.map(entry => [entry.word, entry.zh]));
+
+  const match = core.generateEnglishRound({
+    size: 3, difficulty: "easy", englishStyle: "match", entries: pairs
+  });
+  assert.deepEqual(match.sequence, ["A", "B", "C", "D", "E", "F", "G", "H", "I"]);
+  assert.deepEqual(match.targetLabels, match.sequence);
+
+  for (let round = 0; round < 20; round++) {
+    const en2zh = core.generateEnglishRound({
+      size: 5, difficulty: "easy", letterCase: "upper", englishStyle: "en2zh", entries: pairs
+    });
+    assert.equal(en2zh.sequence.length, 25);
+    assert.equal(new Set(en2zh.sequence).size, 25);
+    assert.equal(new Set(en2zh.targetLabels).size, 25);
+    en2zh.sequence.forEach(zh => assert.ok(zhSet.has(zh)));
+    en2zh.targetLabels.forEach(word => {
+      assert.ok(wordToZh.has(word.toLowerCase()), `unknown word ${word}`);
+      const index = en2zh.targetLabels.indexOf(word);
+      assert.equal(en2zh.sequence[index], wordToZh.get(word.toLowerCase()));
+    });
+
+    const zh2en = core.generateEnglishRound({
+      size: 5, difficulty: "easy", letterCase: "lower", englishStyle: "zh2en", entries: pairs
+    });
+    assert.equal(zh2en.sequence.length, 25);
+    assert.equal(new Set(zh2en.sequence).size, 25);
+    assert.equal(new Set(zh2en.targetLabels).size, 25);
+    zh2en.sequence.forEach(word => {
+      assert.equal(word, word.toLowerCase());
+      assert.ok(wordToZh.has(word));
+    });
+    zh2en.targetLabels.forEach(zh => assert.ok(zhSet.has(zh)));
+  }
+});
+
+test("generateEnglishRound keeps match-mode word behavior", () => {
+  const entries = [
+    { word: "apple", zh: "苹果" },
+    { word: "rocket", zh: "" },
+    { word: "moon", zh: "月亮" }
+  ];
+  const round = core.generateEnglishRound({
+    size: 3, difficulty: "normal", letterCase: "lower", englishStyle: "match", entries
+  });
+  assert.equal(round.sequence.length, 9);
+  assert.deepEqual(round.targetLabels, round.sequence);
+  round.sequence.forEach(word => assert.equal(word, word.toLowerCase()));
+});
+
+test("scoreKeyFor isolates translated english styles", () => {
+  const base = { mode: "english", size: 4, timerMode: "countup", difficulty: "normal" };
+  assert.equal(core.scoreKeyFor(base), "english_4_countup_normal");
+  assert.equal(core.scoreKeyFor({ ...base, englishStyle: "match" }), "english_4_countup_normal");
+  assert.equal(core.scoreKeyFor({ ...base, englishStyle: "en2zh" }), "english_en2zh_4_countup_normal");
+  assert.equal(
+    core.scoreKeyFor({ ...base, timerMode: "countdown", countdownSeconds: 60, englishStyle: "zh2en" }),
+    "english_zh2en_4_countdown_60_normal"
+  );
+  assert.equal(
+    core.scoreKeyFor({ ...base, mode: "number", englishStyle: "en2zh" }),
+    "number_4_countup_normal"
+  );
+});
+
+test("calculateStars relaxes time thresholds for translated english", () => {
+  assert.equal(
+    core.calculateStars({ time: 55, errors: 0, size: 4, difficulty: "normal", mode: "english", englishStyle: "match" }),
+    "★★☆"
+  );
+  assert.equal(
+    core.calculateStars({ time: 55, errors: 0, size: 4, difficulty: "normal", mode: "english", englishStyle: "en2zh" }),
+    "★★★"
+  );
+  assert.equal(
+    core.calculateStars({ time: 62, errors: 0, size: 4, difficulty: "normal", mode: "english", englishStyle: "zh2en" }),
+    "★★★"
+  );
+});
+
+test("formatTonePinyin applies numeric tone marks and preserves marked pinyin", () => {
+  const cases = {
+    shi1: "shī",
+    lv4: "lǜ",
+    "lü4": "lǜ",
+    "lu:4": "lǜ",
+    gui1: "guī",
+    liu2: "liú",
+    hui4: "huì",
+    xue2: "xué",
+    zhuang1: "zhuāng",
+    xiang3: "xiǎng",
+    "da4 xiong2 mao1": "dà xióng māo",
+    māo: "māo",
+    lǜ: "lǜ",
+    ma5: "ma",
+    ma: "ma"
+  };
+  Object.entries(cases).forEach(([input, expected]) => {
+    assert.equal(core.formatTonePinyin(input), expected, input);
+  });
+  assert.equal(core.formatTonePinyin(""), "");
+  assert.equal(core.formatTonePinyin("shi6"), "");
+  assert.equal(core.formatTonePinyin("bad!"), "");
+  assert.equal(core.formatTonePinyin("māo1"), "");
+});
+
+test("parseCustomChineseEntries supports pinyin, numeric tones and legacy text", () => {
+  const parsed = core.parseCustomChineseEntries(
+    "狮=shi1\n绿=lv4\n猫=māo\n鸟\n大熊猫 da4 xiong2 mao1\n熊:xiong2\n坏=bad!\n狮 虎"
+  );
+  assert.deepEqual(parsed, [
+    { text: "狮", pinyin: "shī" },
+    { text: "绿", pinyin: "lǜ" },
+    { text: "猫", pinyin: "māo" },
+    { text: "鸟", pinyin: "" },
+    { text: "大熊猫", pinyin: "dà xióng māo" },
+    { text: "熊", pinyin: "xióng" },
+    { text: "虎", pinyin: "" }
+  ]);
+  assert.deepEqual(core.parseCustomChineseEntries("狮,虎,猫"), [
+    { text: "狮", pinyin: "" },
+    { text: "虎", pinyin: "" },
+    { text: "猫", pinyin: "" }
+  ]);
+  assert.deepEqual(core.parseCustomChineseEntries("猫\n猫=māo"), [
+    { text: "猫", pinyin: "māo" }
+  ]);
+});
+
+test("mergeChineseEntries deduplicates text and pinyin", () => {
+  const builtin = {
+    animals: [
+      { text: "猫", pinyin: "māo" },
+      { text: "鸡", pinyin: "jī" },
+      "狗"
+    ],
+    colors: [
+      { text: "机", pinyin: "jī" },
+      { text: "绿", pinyin: "lǜ" }
+    ]
+  };
+  const custom = [
+    { text: "猫", pinyin: "máo" },
+    { text: "狗", pinyin: "gǒu" },
+    { text: "狮", pinyin: "shī" }
+  ];
+  assert.deepEqual(core.mergeChineseEntries(builtin, custom), [
+    { text: "猫", pinyin: "máo" },
+    { text: "鸡", pinyin: "jī" },
+    { text: "狗", pinyin: "gǒu" },
+    { text: "机", pinyin: "jī" },
+    { text: "绿", pinyin: "lǜ" },
+    { text: "狮", pinyin: "shī" }
+  ]);
+  const withPinyin = core.mergeChineseEntries(builtin, custom, { requirePinyin: true });
+  assert.deepEqual(withPinyin, [
+    { text: "猫", pinyin: "máo" },
+    { text: "鸡", pinyin: "jī" },
+    { text: "狗", pinyin: "gǒu" },
+    { text: "绿", pinyin: "lǜ" },
+    { text: "狮", pinyin: "shī" }
+  ]);
+  assert.equal(new Set(withPinyin.map(entry => entry.pinyin)).size, withPinyin.length);
+  // 自定义未提供拼音时按整体覆盖，从拼音模式中排除
+  const cleared = core.mergeChineseEntries(builtin, [{ text: "猫", pinyin: "" }], { requirePinyin: true });
+  assert.equal(cleared.some(entry => entry.text === "猫"), false);
+  const clearedAll = core.mergeChineseEntries(builtin, [{ text: "猫", pinyin: "" }]);
+  assert.deepEqual(clearedAll.find(entry => entry.text === "猫"), { text: "猫", pinyin: "" });
+});
+
+test("generateChineseRound aligns hanzi and pinyin across both styles", () => {
+  const entries = Array.from({ length: 26 }, (_, index) => ({
+    text: String.fromCharCode(0x4e00 + index),
+    pinyin: core.formatTonePinyin("ma" + String.fromCharCode(97 + index) + "1")
+  }));
+  const textToPinyin = new Map(entries.map(entry => [entry.text, entry.pinyin]));
+  const pinyinSet = new Set(entries.map(entry => entry.pinyin));
+
+  const match = core.generateChineseRound({ size: 3, chineseStyle: "match", entries });
+  assert.equal(match.sequence.length, 9);
+  assert.deepEqual(match.targetLabels, match.sequence);
+
+  for (let round = 0; round < 20; round++) {
+    const forward = core.generateChineseRound({ size: 5, chineseStyle: "hanzi2pinyin", entries });
+    assert.equal(forward.sequence.length, 25);
+    assert.equal(new Set(forward.sequence).size, 25);
+    assert.equal(new Set(forward.targetLabels).size, 25);
+    forward.sequence.forEach(pinyin => assert.ok(pinyinSet.has(pinyin)));
+    forward.targetLabels.forEach((hanzi, index) => {
+      assert.equal(forward.sequence[index], textToPinyin.get(hanzi));
+    });
+
+    const reverse = core.generateChineseRound({ size: 5, chineseStyle: "pinyin2hanzi", entries });
+    reverse.sequence.forEach(hanzi => assert.ok(textToPinyin.has(hanzi)));
+    reverse.targetLabels.forEach((pinyin, index) => {
+      assert.equal(reverse.targetLabels[index], textToPinyin.get(reverse.sequence[index]));
+      assert.ok(pinyinSet.has(pinyin));
+    });
+  }
+});
+
+test("scoreKeyFor isolates chinese pinyin styles", () => {
+  const base = { mode: "chinese", size: 4, timerMode: "countup", difficulty: "normal" };
+  assert.equal(core.scoreKeyFor(base), "chinese_4_countup_normal");
+  assert.equal(core.scoreKeyFor({ ...base, chineseStyle: "match" }), "chinese_4_countup_normal");
+  assert.equal(
+    core.scoreKeyFor({ ...base, chineseStyle: "hanzi2pinyin" }),
+    "chinese_hanzi2pinyin_4_countup_normal"
+  );
+  assert.equal(
+    core.scoreKeyFor({ ...base, timerMode: "countdown", countdownSeconds: 60, chineseStyle: "pinyin2hanzi" }),
+    "chinese_pinyin2hanzi_4_countdown_60_normal"
+  );
+});
+
+test("calculateStars relaxes time thresholds for chinese pinyin styles", () => {
+  assert.equal(
+    core.calculateStars({ time: 55, errors: 0, size: 4, difficulty: "normal", mode: "chinese", chineseStyle: "match" }),
+    "★★☆"
+  );
+  assert.equal(
+    core.calculateStars({ time: 55, errors: 0, size: 4, difficulty: "normal", mode: "chinese", chineseStyle: "hanzi2pinyin" }),
+    "★★★"
+  );
+  assert.equal(
+    core.calculateStars({ time: 62, errors: 0, size: 4, difficulty: "normal", mode: "chinese", chineseStyle: "pinyin2hanzi" }),
+    "★★★"
+  );
+});
+
+test("built-in chinese word bank has valid unique pinyin data", () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const vm = require("node:vm");
+  const sandbox = { window: {} };
+  vm.runInNewContext(
+    fs.readFileSync(path.join(__dirname, "..", "words.js"), "utf8"),
+    sandbox,
+    { filename: "words.js" }
+  );
+  const builtin = sandbox.window.SCHULTE_WORDS.chinese;
+  const all = core.mergeChineseEntries(builtin, []);
+  const withPinyin = core.mergeChineseEntries(builtin, [], { requirePinyin: true });
+  assert.equal(all.length, 98);
+  assert.equal(new Set(all.map(entry => entry.text)).size, 98);
+  assert.ok(withPinyin.length >= 90, `expected 90+ unique pinyin, got ${withPinyin.length}`);
+  assert.equal(new Set(withPinyin.map(entry => entry.pinyin)).size, withPinyin.length);
+  assert.equal(new Set(withPinyin.map(entry => entry.text)).size, withPinyin.length);
+  withPinyin.forEach(entry => {
+    assert.equal(core.formatTonePinyin(entry.pinyin), entry.pinyin);
+    assert.match(entry.pinyin, /^[a-züāáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜ ]+$/);
+  });
+});
+
 test("generateSequence handles all modes and difficulties", () => {
   assert.deepEqual(
     core.generateSequence({ mode: "number", size: 3, difficulty: "normal" }),

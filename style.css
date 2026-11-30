@@ -656,6 +656,17 @@ body.fx-off #ambientBg::after {
   font-size: clamp(12px, 1.8vw, 20px);
 }
 
+.grid button.zh-text {
+  font-size: clamp(18px, 2.4vw, 28px);
+}
+
+.grid button.pinyin-cell {
+  font-size: clamp(14px, 2.2vw, 24px);
+  line-height: 1.2;
+  letter-spacing: 0.01em;
+  font-weight: 600;
+}
+
 .grid button:active:not(:disabled) {
   transform: translateY(4px);
   box-shadow: 0 1px 0 var(--cell-edge), var(--shadow-soft), inset 0 1px 0 rgba(255, 255, 255, 0.6);

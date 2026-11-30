@@ -1,0 +1,17 @@
+# 项目文档索引
+
+本目录存放项目的规划、设计与进度文档。根目录 [`README.md`](../README.md) 是使用入口，本文件是文档索引。
+
+| 文档 | 状态 | 内容 |
+|---|---|---|
+| [`NEXT_STEPS.md`](NEXT_STEPS.md) | 持续更新 | 项目进度、下一步计划与验收标准（进度的唯一来源） |
+| [`UI_UPGRADE_PLAN.md`](UI_UPGRADE_PLAN.md) | ✅ 已实现 | 三套主题、炫酷动效、护眼模式与家长开关 |
+| [`MATH_CUSTOM_DIFFICULTY_PLAN.md`](MATH_CUSTOM_DIFFICULTY_PLAN.md) | ✅ 已实现 | 小学数学自定义出题（年级预设、运算多选、数值上限、括号与小数） |
+| [`ENGLISH_TRANSLATION_MODE_PLAN.md`](ENGLISH_TRANSLATION_MODE_PLAN.md) | ✅ 已实现 | 英语模式「中英翻译寻找」玩法（找相同词 / 看英找中 / 看中找英） |
+| [`CHINESE_PINYIN_MODE_PLAN.md`](CHINESE_PINYIN_MODE_PLAN.md) | ✅ 已实现 | 汉字模式「看字找拼音」玩法（找相同字 / 看字找拼音 / 看拼音找字） |
+
+## 维护约定
+
+- 新增规划、设计或记录文档时放入本目录，并在上表登记状态。
+- 功能实现后，把对应文档状态改为「✅ 已实现」，并同步更新 [`NEXT_STEPS.md`](NEXT_STEPS.md)。
+- `NEXT_STEPS.md` 负责进度与交付拆分；其他文档只描述具体方案细节，避免重复维护进度。
