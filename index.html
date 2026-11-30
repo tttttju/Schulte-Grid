@@ -15,9 +15,14 @@
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
+  <div id="ambientBg" aria-hidden="true"></div>
   <header class="app-header">
     <h1>舒尔特方格</h1>
     <button id="parentAccess" class="parent-access" aria-label="家长入口（长按 3 秒）">
+      <svg class="parent-lock" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+        <rect x="4.5" y="10" width="15" height="10.5" rx="2.5"></rect>
+        <path d="M8.5 10V7.5a3.5 3.5 0 0 1 7 0V10"></path>
+      </svg>
       <span class="parent-access-label">家长入口</span>
     </button>
   </header>
@@ -68,9 +73,13 @@
         <div class="game-target" aria-live="polite">
           目标：<span id="targetValue">1</span>
         </div>
+        <div id="comboBadge" class="combo-badge" hidden>COMBO ×3</div>
         <div class="game-info">
           <span id="timerDisplay">00:00</span>
           <span>错误：<span id="errorCount">0</span></span>
+        </div>
+        <div class="game-progress" aria-hidden="true">
+          <div id="progressFill" class="game-progress-fill"></div>
         </div>
       </div>
       <div id="grid" class="grid"></div>
@@ -83,11 +92,14 @@
 
     <section id="resultView" class="view">
       <div class="card">
-        <h2 id="resultTitle">完成！</h2>
+        <div class="result-heading">
+          <h2 id="resultTitle">完成！</h2>
+          <span id="newRecordBadge" class="new-record is-hidden">NEW RECORD!</span>
+        </div>
         <div class="result-summary">
           <p>用时：<span id="resultTime">00:00</span></p>
           <p>错误：<span id="resultErrors">0</span></p>
-          <p>星星奖励：<span id="resultStars">★★★</span></p>
+          <p class="result-stars-row">星星奖励：<span id="resultStars" class="result-stars" aria-label="3 颗星"></span></p>
         </div>
         <div id="recentScores" class="recent-scores"></div>
         <button id="playAgain" class="primary-btn">再玩一次</button>
@@ -104,6 +116,23 @@
             <input id="soundToggle" type="checkbox" checked />
             <span class="slider"></span>
           </label>
+        </div>
+        <div class="form-group">
+          <label>界面主题</label>
+          <div class="segmented theme-segmented" role="tablist" aria-label="界面主题">
+            <button class="segmented-btn is-active" role="tab" aria-selected="true" data-theme="aurora">🌈 流光极光</button>
+            <button class="segmented-btn" role="tab" aria-selected="false" data-theme="neon">🚀 星际霓虹</button>
+            <button class="segmented-btn" role="tab" aria-selected="false" data-theme="eyecare">🌿 柔和护眼</button>
+          </div>
+          <p class="hint">柔和护眼采用低对比暖色纸感配色，并自动关闭背景流光与强闪光特效。</p>
+        </div>
+        <div class="form-group">
+          <label>炫酷动效</label>
+          <label class="switch">
+            <input id="fxToggle" type="checkbox" checked />
+            <span class="slider"></span>
+          </label>
+          <p class="hint">控制粒子、礼花、连击光晕、震屏与背景漂移；关闭后保留基础按键反馈与轻量过渡。</p>
         </div>
         <div class="form-group">
           <label>难度</label>
@@ -132,13 +161,6 @@
           <p class="hint">追加到内置汉字字库；支持换行或逗号分隔。</p>
         </div>
         <p class="hint" id="wordBankStatus"></p>
-        <div class="form-group">
-          <label>护眼模式</label>
-          <label class="switch">
-            <input id="eyeCareToggle" type="checkbox" />
-            <span class="slider"></span>
-          </label>
-        </div>
         <button id="closeSettings" class="primary-btn">完成</button>
         <button id="clearScores" class="ghost-btn danger full-width">清除成绩记录</button>
       </div>
@@ -153,8 +175,11 @@
     </div>
   </div>
 
+  <canvas id="fxCanvas" aria-hidden="true"></canvas>
+
   <script src="words.js"></script>
   <script src="core.js"></script>
+  <script src="fx.js"></script>
   <script src="script.js"></script>
 </body>
 </html>

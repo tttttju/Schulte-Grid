@@ -21,6 +21,35 @@ test("clampCountdownSeconds clamps and falls back properly", () => {
   assert.equal(core.clampCountdownSeconds(0), 60);
 });
 
+test("normalizeTheme validates themes and migrates legacy eyeCare", () => {
+  assert.equal(core.normalizeTheme({ theme: "aurora" }), "aurora");
+  assert.equal(core.normalizeTheme({ theme: "neon" }), "neon");
+  assert.equal(core.normalizeTheme({ theme: "eyecare" }), "eyecare");
+  assert.equal(core.normalizeTheme({ theme: "unknown" }), "aurora");
+  assert.equal(core.normalizeTheme({ eyeCare: true }), "eyecare");
+  assert.equal(core.normalizeTheme({ eyeCare: false }), "aurora");
+  assert.equal(core.normalizeTheme({}), "aurora");
+  assert.equal(core.normalizeTheme(null), "aurora");
+  // 合法 theme 优先于旧 eyeCare 字段
+  assert.equal(core.normalizeTheme({ theme: "neon", eyeCare: true }), "neon");
+});
+
+test("noteFrequencyForProgress rises monotonically across the scale", () => {
+  const total = 16;
+  const frequencies = Array.from({ length: total }, (_, index) =>
+    core.noteFrequencyForProgress(index, total)
+  );
+  assert.equal(frequencies[0], 523.25);
+  assert.equal(frequencies[total - 1], 2093);
+  for (let i = 1; i < frequencies.length; i++) {
+    assert.ok(frequencies[i] >= frequencies[i - 1], "frequency should not fall");
+  }
+  assert.equal(core.noteFrequencyForProgress(5, 1), 523.25);
+  assert.equal(core.noteFrequencyForProgress(-1, 16), 523.25);
+  assert.equal(core.noteFrequencyForProgress(99, 16), 2093);
+  assert.equal(core.noteFrequencyForProgress("bad", 16), 523.25);
+});
+
 test("scoreKeyFor distinguishes countdown durations and preserves countup format", () => {
   assert.equal(
     core.scoreKeyFor({ mode: "number", size: 4, timerMode: "countup", difficulty: "normal", countdownSeconds: 60 }),
