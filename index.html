@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="舒尔特方格" />
   <meta name="theme-color" content="#4f6ef7" />
-  <meta name="description" content="舒尔特方格注意力训练游戏，支持数字、英文、汉字三种模式。" />
+  <meta name="description" content="舒尔特方格注意力训练游戏，支持数字、数学、英文、汉字四种模式。" />
   <title>舒尔特格子 - iPad 版</title>
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" href="icon.svg" type="image/svg+xml" />
@@ -30,6 +30,7 @@
           <label>选择模式</label>
           <div class="segmented" role="tablist" aria-label="选择模式">
             <button class="segmented-btn is-active" role="tab" aria-selected="true" data-mode="number">数字模式</button>
+            <button class="segmented-btn" role="tab" aria-selected="false" data-mode="math">数学模式</button>
             <button class="segmented-btn" role="tab" aria-selected="false" data-mode="english">英文模式</button>
             <button class="segmented-btn" role="tab" aria-selected="false" data-mode="chinese">汉字模式</button>
           </div>
@@ -111,6 +112,7 @@
             <option value="normal" selected>标准（错误 +2 秒）</option>
             <option value="hard">挑战（错误 +5 秒）</option>
           </select>
+          <p class="hint">数学模式下，难度同时决定运算类型：简单为加减，标准加入乘法，挑战包含除法、乘法与混合运算。</p>
         </div>
         <div class="form-group">
           <label>英文大小写</label>

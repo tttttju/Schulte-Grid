@@ -105,6 +105,13 @@ body.eye-care {
   margin-bottom: 16px;
 }
 
+.hint {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
 .segmented {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(88px, 1fr));
@@ -153,8 +160,10 @@ body.eye-care {
 
 .game-header {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
+  gap: 10px 16px;
   background: var(--card-bg);
   padding: 14px 18px;
   border-radius: 16px;
@@ -364,5 +373,12 @@ body.eye-care {
   #resultView,
   #settingsView {
     flex: 1;
+  }
+}
+
+@media (orientation: landscape) and (min-height: 600px) {
+  /* 横屏时限制方形网格高度，避免 5×5 需要滚动才能看到最后一行 */
+  .grid {
+    max-width: min(720px, calc(100vh - 270px));
   }
 }

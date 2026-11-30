@@ -28,6 +28,7 @@ const state = {
   soundOn: true,
   eyeCare: false,
   sequence: [],
+  targetLabels: [],
   currentIndex: 0,
   errors: 0,
   timer: null,
@@ -137,6 +138,10 @@ function randomSample(array, count) {
 
 function generateSequence() {
   const total = state.size * state.size;
+  if (state.mode === "math") {
+    // 目标顺序随机，避免玩家不计算、直接按 1→N 顺序点击
+    return shuffle(Array.from({ length: total }, (_, i) => i + 1));
+  }
   if (state.mode === "number") {
     const ascending = Array.from({ length: total }, (_, i) => i + 1);
     // 挑战难度改为从大到小点击
@@ -162,6 +167,131 @@ function shuffle(array) {
     [copy[i], copy[j]] = [copy[j], copy[i]];
   }
   return copy;
+}
+
+function randomInt(min, max) {
+  return Math.floor(Math.random() * (max - min + 1)) + min;
+}
+
+function pickRandom(items) {
+  return items[Math.floor(Math.random() * items.length)];
+}
+
+// 为某个目标数字生成一道结果等于它的算式
+function mathExpressionFor(value) {
+  const difficulty = state.difficulty;
+
+  const addition = () => {
+    if (value < 2) return null;
+    let a;
+    if (difficulty === "easy") {
+      if (value <= 10) a = randomInt(1, value - 1);
+      else if (value <= 20) a = randomInt(10, value - 1);
+      else a = 20;
+    } else if (difficulty === "normal") {
+      const minA = Math.max(1, value - 20);
+      a = randomInt(minA, Math.min(20, value - 1));
+    } else {
+      a = randomInt(1, Math.min(40, value - 1));
+    }
+    return `${a} + ${value - a}`;
+  };
+
+  const subtraction = () => {
+    const maxOffset = difficulty === "easy" ? 5 : difficulty === "hard" ? 25 : 12;
+    const b = randomInt(1, maxOffset);
+    return `${value + b} - ${b}`;
+  };
+
+  const multiplication = () => {
+    const pairs = [];
+    for (let a = 2; a <= 9; a++) {
+      const b = value / a;
+      if (Number.isInteger(b) && b >= 2 && b <= 9) pairs.push([a, b]);
+    }
+    if (!pairs.length) return null;
+    const [a, b] = pickRandom(pairs);
+    return `${a} × ${b}`;
+  };
+
+  const division = () => {
+    const b = randomInt(2, 4);
+    return `${value * b} ÷ ${b}`;
+  };
+
+  const productPlus = () => {
+    const options = [];
+    for (let a = 2; a <= 9; a++) {
+      for (let b = 2; b <= 9; b++) {
+        const c = value - a * b;
+        if (c >= 1 && c <= 9) options.push([a, b, c]);
+      }
+    }
+    if (!options.length) return null;
+    const [a, b, c] = pickRandom(options);
+    return `${a} × ${b} + ${c}`;
+  };
+
+  const productMinus = () => {
+    const options = [];
+    for (let a = 2; a <= 9; a++) {
+      for (let b = 2; b <= 9; b++) {
+        const c = a * b - value;
+        if (c >= 1 && c <= 9) options.push([a, b, c]);
+      }
+    }
+    if (!options.length) return null;
+    const [a, b, c] = pickRandom(options);
+    return `${a} × ${b} - ${c}`;
+  };
+
+  const productGroup = () => {
+    const options = [];
+    for (let a = 2; a <= 5; a++) {
+      if (value % a !== 0) continue;
+      const sum = value / a;
+      for (let b = 1; b < sum; b++) {
+        const c = sum - b;
+        if (b <= 9 && c >= 1 && c <= 9) options.push([a, b, c]);
+      }
+    }
+    if (!options.length) return null;
+    const [a, b, c] = pickRandom(options);
+    return `${a} × （${b} + ${c}）`;
+  };
+
+  const sumDivided = () => {
+    const options = [];
+    for (let c = 2; c <= 4; c++) {
+      const sum = value * c;
+      for (let a = 1; a < sum; a++) {
+        const b = sum - a;
+        if (a <= 30 && b >= 1 && b <= 30) options.push([a, b, c]);
+      }
+    }
+    if (!options.length) return null;
+    const [a, b, c] = pickRandom(options);
+    return `（${a} + ${b}）÷ ${c}`;
+  };
+
+  const candidates = difficulty === "easy"
+    ? [addition, subtraction]
+    : difficulty === "normal"
+      ? [addition, subtraction, multiplication]
+      : [addition, subtraction, multiplication, division, productPlus, productMinus, productGroup, sumDivided];
+
+  for (const builder of shuffle(candidates)) {
+    const expression = builder();
+    if (expression) return expression;
+  }
+  return String(value);
+}
+
+function buildTargetLabels(sequence) {
+  if (state.mode !== "math") {
+    return sequence.map(value => String(value));
+  }
+  return sequence.map(value => `${mathExpressionFor(value)} = ?`);
 }
 
 function createGrid() {
@@ -209,7 +339,8 @@ function handleCellClick(button) {
 }
 
 function updateTarget() {
-  targetValue.textContent = state.sequence[state.currentIndex];
+  const label = state.targetLabels[state.currentIndex];
+  targetValue.textContent = label ?? state.sequence[state.currentIndex];
 }
 
 function formatTime(seconds) {
@@ -260,6 +391,7 @@ function stopTimer() {
 function startGame() {
   ensureAudio();
   state.sequence = generateSequence();
+  state.targetLabels = buildTargetLabels(state.sequence);
   state.currentIndex = 0;
   state.errors = 0;
   state.paused = false;
@@ -297,7 +429,10 @@ function finishGame(timeout = false) {
 
 function calculateStars(time, errors) {
   const cells = state.size * state.size;
-  const multiplier = state.difficulty === "easy" ? 1.2 : state.difficulty === "hard" ? 0.85 : 1;
+  const difficultyMultiplier = state.difficulty === "easy" ? 1.2 : state.difficulty === "hard" ? 0.85 : 1;
+  // 数学模式多一步心算，时间阈值相应放宽
+  const modeMultiplier = state.mode === "math" ? 1.5 : 1;
+  const multiplier = difficultyMultiplier * modeMultiplier;
   let score = 3;
   if (time > cells * 3 * multiplier) score -= 1;
   if (time > cells * 5 * multiplier) score -= 1;
@@ -376,6 +511,7 @@ function renderBestStats() {
   const scores = readStore(scoresKey, {});
   const modes = [
     ["number", "数字"],
+    ["math", "数学"],
     ["english", "英文"],
     ["chinese", "汉字"]
   ];
