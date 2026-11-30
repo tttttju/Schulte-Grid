@@ -1,0 +1,278 @@
+(function (root) {
+  "use strict";
+
+  // 每次点错按钮给正计时增加 / 从倒计时扣除的秒数
+  const ERROR_PENALTY_SECONDS = { easy: 0, normal: 2, hard: 5 };
+  const DIFFICULTY_LABEL = { easy: "简单", normal: "标准", hard: "挑战" };
+
+  function clampCountdownSeconds(value) {
+    const num = Number(value);
+    if (!Number.isFinite(num) || num <= 0) return 60;
+    return Math.min(300, Math.max(10, Math.round(num)));
+  }
+
+  function flattenWordBank(entry) {
+    if (!entry) return [];
+    const values = Array.isArray(entry) ? entry : Object.values(entry).flat();
+    return values.map(value => String(value).trim()).filter(Boolean);
+  }
+
+  function mergeWordPool(builtinEntry, customWords = []) {
+    const builtin = flattenWordBank(builtinEntry);
+    const custom = Array.isArray(customWords) ? customWords : [];
+    return [...new Set([...builtin, ...custom])];
+  }
+
+  function parseCustomWords(text, language) {
+    const pattern = language === "english" ? /^[a-z]{1,20}$/i : /^[㐀-鿿]{1,4}$/u;
+    const seen = new Set();
+    const words = [];
+    String(text || "").split(/[\s,，、;；]+/).forEach(raw => {
+      const item = raw.trim();
+      if (!item) return;
+      const normalized = language === "english" ? item.toLowerCase() : item;
+      if (!pattern.test(normalized) || seen.has(normalized)) return;
+      seen.add(normalized);
+      words.push(normalized);
+    });
+    return words;
+  }
+
+  function shuffle(array, rng = Math.random) {
+    const copy = [...array];
+    for (let i = copy.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      [copy[i], copy[j]] = [copy[j], copy[i]];
+    }
+    return copy;
+  }
+
+  function randomSample(array, count, rng = Math.random) {
+    const copy = [...array];
+    const result = [];
+    while (result.length < count) {
+      if (!copy.length) {
+        // 样本不足时允许重复，保证格子数量完整
+        if (!array.length) break;
+        result.push(array[Math.floor(rng() * array.length)]);
+        continue;
+      }
+      const index = Math.floor(rng() * copy.length);
+      result.push(copy.splice(index, 1)[0]);
+    }
+    return result;
+  }
+
+  function randomInt(min, max, rng = Math.random) {
+    return Math.floor(rng() * (max - min + 1)) + min;
+  }
+
+  function pickRandom(items, rng = Math.random) {
+    return items[Math.floor(rng() * items.length)];
+  }
+
+  function generateSequence({
+    mode,
+    size,
+    difficulty = "normal",
+    letterCase = "upper",
+    englishPool = [],
+    chinesePool = [],
+    rng = Math.random
+  }) {
+    const total = size * size;
+    if (mode === "math") {
+      // 目标顺序随机，避免玩家不计算、直接按 1→N 顺序点击
+      return shuffle(Array.from({ length: total }, (_, i) => i + 1), rng);
+    }
+    if (mode === "number") {
+      const ascending = Array.from({ length: total }, (_, i) => i + 1);
+      // 挑战难度改为从大到小点击
+      return difficulty === "hard" ? ascending.reverse() : ascending;
+    }
+    if (mode === "english") {
+      if (difficulty === "easy") {
+        const letters = Array.from({ length: total }, (_, i) => String.fromCharCode(65 + i));
+        return letters.map(letter => (letterCase === "upper" ? letter : letter.toLowerCase()));
+      }
+      const words = randomSample(englishPool, total, rng);
+      return words.map(word => (letterCase === "upper" ? word.toUpperCase() : word.toLowerCase()));
+    }
+    return randomSample(chinesePool, total, rng);
+  }
+
+  // 为某个目标数字生成一道结果等于它的算式
+  function mathExpressionFor(value, difficulty = "normal", rng = Math.random) {
+    const addition = () => {
+      if (value < 2) return null;
+      let a;
+      if (difficulty === "easy") {
+        if (value <= 10) a = randomInt(1, value - 1, rng);
+        else if (value <= 20) a = randomInt(10, value - 1, rng);
+        else a = 20;
+      } else if (difficulty === "normal") {
+        const minA = Math.max(1, value - 20);
+        a = randomInt(minA, Math.min(20, value - 1), rng);
+      } else {
+        a = randomInt(1, Math.min(40, value - 1), rng);
+      }
+      return `${a} + ${value - a}`;
+    };
+
+    const subtraction = () => {
+      const maxOffset = difficulty === "easy" ? 5 : difficulty === "hard" ? 25 : 12;
+      const b = randomInt(1, maxOffset, rng);
+      return `${value + b} - ${b}`;
+    };
+
+    const multiplication = () => {
+      const pairs = [];
+      for (let a = 2; a <= 9; a++) {
+        const b = value / a;
+        if (Number.isInteger(b) && b >= 2 && b <= 9) pairs.push([a, b]);
+      }
+      if (!pairs.length) return null;
+      const [a, b] = pickRandom(pairs, rng);
+      return `${a} × ${b}`;
+    };
+
+    const division = () => {
+      const b = randomInt(2, 4, rng);
+      return `${value * b} ÷ ${b}`;
+    };
+
+    const productPlus = () => {
+      const options = [];
+      for (let a = 2; a <= 9; a++) {
+        for (let b = 2; b <= 9; b++) {
+          const c = value - a * b;
+          if (c >= 1 && c <= 9) options.push([a, b, c]);
+        }
+      }
+      if (!options.length) return null;
+      const [a, b, c] = pickRandom(options, rng);
+      return `${a} × ${b} + ${c}`;
+    };
+
+    const productMinus = () => {
+      const options = [];
+      for (let a = 2; a <= 9; a++) {
+        for (let b = 2; b <= 9; b++) {
+          const c = a * b - value;
+          if (c >= 1 && c <= 9) options.push([a, b, c]);
+        }
+      }
+      if (!options.length) return null;
+      const [a, b, c] = pickRandom(options, rng);
+      return `${a} × ${b} - ${c}`;
+    };
+
+    const productGroup = () => {
+      const options = [];
+      for (let a = 2; a <= 5; a++) {
+        if (value % a !== 0) continue;
+        const sum = value / a;
+        for (let b = 1; b < sum; b++) {
+          const c = sum - b;
+          if (b <= 9 && c >= 1 && c <= 9) options.push([a, b, c]);
+        }
+      }
+      if (!options.length) return null;
+      const [a, b, c] = pickRandom(options, rng);
+      return `${a} × （${b} + ${c}）`;
+    };
+
+    const sumDivided = () => {
+      const options = [];
+      for (let c = 2; c <= 4; c++) {
+        const sum = value * c;
+        for (let a = 1; a < sum; a++) {
+          const b = sum - a;
+          if (a <= 30 && b >= 1 && b <= 30) options.push([a, b, c]);
+        }
+      }
+      if (!options.length) return null;
+      const [a, b, c] = pickRandom(options, rng);
+      return `（${a} + ${b}）÷ ${c}`;
+    };
+
+    const candidates = difficulty === "easy"
+      ? [addition, subtraction]
+      : difficulty === "normal"
+        ? [addition, subtraction, multiplication]
+        : [addition, subtraction, multiplication, division, productPlus, productMinus, productGroup, sumDivided];
+
+    for (const builder of shuffle(candidates, rng)) {
+      const expression = builder();
+      if (expression) return expression;
+    }
+    return String(value);
+  }
+
+  function buildTargetLabels(sequence, mode, difficulty = "normal", rng = Math.random) {
+    if (mode !== "math") {
+      return sequence.map(value => String(value));
+    }
+    return sequence.map(value => `${mathExpressionFor(value, difficulty, rng)} = ?`);
+  }
+
+  function formatTime(seconds) {
+    const safe = Math.max(0, Math.floor(seconds));
+    const min = String(Math.floor(safe / 60)).padStart(2, "0");
+    const sec = String(safe % 60).padStart(2, "0");
+    return `${min}:${sec}`;
+  }
+
+  function elapsedMilliseconds({ startTime, pausedTotalMs = 0, paused = false, pausedAt = null, penaltyMs = 0 }, now = Date.now()) {
+    if (startTime === null || startTime === undefined) return 0;
+    const pausedMs = pausedTotalMs + (paused && pausedAt !== null ? now - pausedAt : 0);
+    return Math.max(0, now - startTime - pausedMs + penaltyMs);
+  }
+
+  function calculateStars({ time, errors, size, difficulty = "normal", mode = "number" }) {
+    const cells = size * size;
+    const difficultyMultiplier = difficulty === "easy" ? 1.2 : difficulty === "hard" ? 0.85 : 1;
+    // 数学模式多一步心算，时间阈值相应放宽
+    const modeMultiplier = mode === "math" ? 1.5 : 1;
+    const multiplier = difficultyMultiplier * modeMultiplier;
+    let score = 3;
+    if (time > cells * 3 * multiplier) score -= 1;
+    if (time > cells * 5 * multiplier) score -= 1;
+    if (errors > 0) score -= 1;
+    if (errors > 3) score -= 1;
+    score = Math.max(1, score);
+    return "★".repeat(score) + "☆".repeat(3 - score);
+  }
+
+  function scoreKeyFor({ mode, size, timerMode, difficulty, countdownSeconds }) {
+    if (timerMode === "countdown") {
+      return `${mode}_${size}_countdown_${clampCountdownSeconds(countdownSeconds)}_${difficulty}`;
+    }
+    return `${mode}_${size}_${timerMode}_${difficulty}`;
+  }
+
+  const api = {
+    ERROR_PENALTY_SECONDS,
+    DIFFICULTY_LABEL,
+    clampCountdownSeconds,
+    flattenWordBank,
+    mergeWordPool,
+    parseCustomWords,
+    shuffle,
+    randomSample,
+    generateSequence,
+    mathExpressionFor,
+    buildTargetLabels,
+    formatTime,
+    elapsedMilliseconds,
+    calculateStars,
+    scoreKeyFor
+  };
+
+  if (typeof module !== "undefined" && module.exports) {
+    module.exports = api;
+  }
+  if (root) {
+    root.SchulteCore = api;
+  }
+})(typeof window !== "undefined" ? window : globalThis);
