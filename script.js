@@ -1,19 +1,3 @@
-const wordBank = {
-  englishWords: [
-    "apple", "ball", "cat", "dog", "egg", "fish", "green", "hat", "ice", "juice",
-    "kite", "lion", "moon", "nest", "orange", "panda", "queen", "rain", "star", "tree",
-    "umbrella", "violin", "whale", "xylophone", "yoyo", "zebra", "sun", "book", "chair",
-    "desk", "flower", "grass", "house", "island", "jelly", "key", "leaf", "milk", "night",
-    "ocean", "pig", "quilt", "river", "snow", "train", "watch", "box", "cloud", "car"
-  ],
-  chinese: {
-    animals: ["猫", "狗", "鸟", "鱼", "兔", "马", "牛", "羊", "猴", "虎", "熊", "象", "鹿", "鸡", "鸭", "鹅", "猪", "狼", "狐", "鲸", "蝶", "蜂", "蛇", "龟", "豹"],
-    colors: ["红", "橙", "黄", "绿", "青", "蓝", "紫", "粉", "白", "黑", "灰", "棕", "金", "银", "彩", "亮", "淡", "深", "暖", "冷", "翠", "墨", "霞", "碧", "朱"],
-    traffic: ["车", "船", "飞", "桥", "路", "站", "灯", "停", "行", "转", "轮", "轨", "线", "票", "门", "航", "铁", "汽", "摩", "巴", "舱", "港", "机", "渡", "速"],
-    daily: ["桌", "椅", "杯", "碗", "勺", "衣", "鞋", "帽", "包", "床", "门", "窗", "书", "笔", "纸", "钟", "灯", "伞", "锅", "盆", "牙", "镜", "桶", "箱", "钥"]
-  }
-};
-
 // 每次点错按钮给正计时增加 / 从倒计时扣除的秒数
 const ERROR_PENALTY_SECONDS = { easy: 0, normal: 2, hard: 5 };
 const DIFFICULTY_LABEL = { easy: "简单", normal: "标准", hard: "挑战" };
@@ -27,6 +11,8 @@ const state = {
   case: "upper",
   soundOn: true,
   eyeCare: false,
+  customEnglish: [],
+  customChinese: [],
   sequence: [],
   targetLabels: [],
   currentIndex: 0,
@@ -89,12 +75,53 @@ function writeStore(key, value) {
   }
 }
 
+function flattenWordBank(entry) {
+  if (!entry) return [];
+  const values = Array.isArray(entry) ? entry : Object.values(entry).flat();
+  return values.map(value => String(value).trim()).filter(Boolean);
+}
+
+function getEnglishPool() {
+  const builtin = flattenWordBank(window.SCHULTE_WORDS?.english);
+  return [...new Set([...builtin, ...state.customEnglish])];
+}
+
+function getChinesePool() {
+  const builtin = flattenWordBank(window.SCHULTE_WORDS?.chinese);
+  return [...new Set([...builtin, ...state.customChinese])];
+}
+
+function parseCustomWords(text, language) {
+  const pattern = language === "english" ? /^[a-z]{1,20}$/i : /^[㐀-鿿]{1,4}$/u;
+  const seen = new Set();
+  const words = [];
+  String(text || "").split(/[\s,，、;；]+/).forEach(raw => {
+    const item = raw.trim();
+    if (!item) return;
+    const normalized = language === "english" ? item.toLowerCase() : item;
+    if (!pattern.test(normalized) || seen.has(normalized)) return;
+    seen.add(normalized);
+    words.push(normalized);
+  });
+  return words;
+}
+
+function updateCustomWordStatus() {
+  const status = document.getElementById("wordBankStatus");
+  if (!status) return;
+  const englishCount = parseCustomWords(document.getElementById("customEnglish").value, "english").length;
+  const chineseCount = parseCustomWords(document.getElementById("customChinese").value, "chinese").length;
+  status.textContent = `当前自定义：英文 ${englishCount} 个、汉字 ${chineseCount} 个；格式不符或重复的条目会被忽略。`;
+}
+
 function loadSettings() {
   const saved = readStore(settingsKey, {});
   state.soundOn = saved.soundOn ?? true;
   state.difficulty = saved.difficulty ?? "normal";
   state.case = saved.case ?? "upper";
   state.eyeCare = saved.eyeCare ?? false;
+  state.customEnglish = Array.isArray(saved.customEnglish) ? saved.customEnglish : [];
+  state.customChinese = Array.isArray(saved.customChinese) ? saved.customChinese : [];
   applySettingsToUI();
 }
 
@@ -103,7 +130,10 @@ function applySettingsToUI() {
   document.getElementById("difficultySelect").value = state.difficulty;
   document.getElementById("caseSelect").value = state.case;
   document.getElementById("eyeCareToggle").checked = state.eyeCare;
+  document.getElementById("customEnglish").value = state.customEnglish.join("\n");
+  document.getElementById("customChinese").value = state.customChinese.join("\n");
   document.body.classList.toggle("eye-care", state.eyeCare);
+  updateCustomWordStatus();
 }
 
 function saveSettings() {
@@ -111,7 +141,9 @@ function saveSettings() {
     soundOn: state.soundOn,
     difficulty: state.difficulty,
     case: state.case,
-    eyeCare: state.eyeCare
+    eyeCare: state.eyeCare,
+    customEnglish: state.customEnglish,
+    customChinese: state.customChinese
   });
 }
 
@@ -152,12 +184,11 @@ function generateSequence() {
       const letters = Array.from({ length: total }, (_, i) => String.fromCharCode(65 + i));
       return letters.map(letter => state.case === "upper" ? letter : letter.toLowerCase());
     }
-    const words = randomSample(wordBank.englishWords, total);
+    const words = randomSample(getEnglishPool(), total);
     return words.map(word => state.case === "upper" ? word.toUpperCase() : word.toLowerCase());
   }
-  // 去重，避免同一局出现重复汉字导致目标无法区分
-  const pool = [...new Set(Object.values(wordBank.chinese).flat())];
-  return randomSample(pool, total);
+  // 内置词库与自定义词已在 getChinesePool 中去重，避免同一局出现重复汉字
+  return randomSample(getChinesePool(), total);
 }
 
 function shuffle(array) {
@@ -654,6 +685,8 @@ function setupControls() {
   parentAccess.addEventListener("contextmenu", (event) => event.preventDefault());
 
   document.getElementById("closeSettings").addEventListener("click", () => {
+    state.customEnglish = parseCustomWords(document.getElementById("customEnglish").value, "english");
+    state.customChinese = parseCustomWords(document.getElementById("customChinese").value, "chinese");
     saveSettings();
     renderBestStats();
     switchView("home");
@@ -674,6 +707,10 @@ function setupControls() {
   document.getElementById("eyeCareToggle").addEventListener("change", (event) => {
     state.eyeCare = event.target.checked;
     document.body.classList.toggle("eye-care", state.eyeCare);
+  });
+
+  ["customEnglish", "customChinese"].forEach(id => {
+    document.getElementById(id).addEventListener("input", updateCustomWordStatus);
   });
 
   document.addEventListener("visibilitychange", () => {
