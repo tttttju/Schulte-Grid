@@ -2,6 +2,7 @@ const {
   ERROR_PENALTY_SECONDS,
   DIFFICULTY_LABEL,
   clampCountdownSeconds,
+  normalizeTheme,
   mergeWordPool,
   parseCustomWords,
   shuffle,
@@ -21,13 +22,15 @@ const state = {
   difficulty: "normal",
   case: "upper",
   soundOn: true,
-  eyeCare: false,
+  theme: "aurora",
+  fxOn: true,
   customEnglish: [],
   customChinese: [],
   sequence: [],
   targetLabels: [],
   currentIndex: 0,
   errors: 0,
+  combo: 0,
   timer: null,
   startTime: null,
   pausedTotalMs: 0,
@@ -58,13 +61,28 @@ const resultTitle = document.getElementById("resultTitle");
 const resultTime = document.getElementById("resultTime");
 const resultErrors = document.getElementById("resultErrors");
 const resultStars = document.getElementById("resultStars");
+const newRecordBadge = document.getElementById("newRecordBadge");
+const comboBadge = document.getElementById("comboBadge");
+const progressFill = document.getElementById("progressFill");
 
 const countdownConfig = document.getElementById("countdownConfig");
 const countdownSeconds = document.getElementById("countdownSeconds");
 
 const parentAccess = document.getElementById("parentAccess");
 let longPressTimer = null;
-let audioCtx = null;
+let targetPopTimer = null;
+let shakeTimer = null;
+let resultTimeRaf = null;
+
+const THEME_META_COLORS = { aurora: "#4f6ef7", neon: "#0b1020", eyecare: "#f1f5ec" };
+
+function prefersReducedMotion() {
+  return Boolean(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+}
+
+function fx() {
+  return window.SchulteFx;
+}
 
 const scoresKey = "schulte_scores";
 const settingsKey = "schulte_settings";
@@ -107,22 +125,39 @@ function loadSettings() {
   state.soundOn = saved.soundOn ?? true;
   state.difficulty = saved.difficulty ?? "normal";
   state.case = saved.case ?? "upper";
-  state.eyeCare = saved.eyeCare ?? false;
+  state.theme = normalizeTheme(saved);
+  state.fxOn = typeof saved.fxOn === "boolean" ? saved.fxOn : !prefersReducedMotion();
   state.countdownSeconds = clampCountdownSeconds(saved.countdownSeconds ?? 60);
   state.customEnglish = Array.isArray(saved.customEnglish) ? saved.customEnglish : [];
   state.customChinese = Array.isArray(saved.customChinese) ? saved.customChinese : [];
   applySettingsToUI();
 }
 
+function applyTheme() {
+  document.documentElement.dataset.theme = state.theme;
+  document.body.classList.toggle("fx-off", !state.fxOn);
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) {
+    meta.setAttribute("content", THEME_META_COLORS[state.theme] || THEME_META_COLORS.aurora);
+  }
+}
+
 function applySettingsToUI() {
   document.getElementById("soundToggle").checked = state.soundOn;
   document.getElementById("difficultySelect").value = state.difficulty;
   document.getElementById("caseSelect").value = state.case;
-  document.getElementById("eyeCareToggle").checked = state.eyeCare;
+  document.getElementById("fxToggle").checked = state.fxOn;
   countdownSeconds.value = state.countdownSeconds;
   document.getElementById("customEnglish").value = state.customEnglish.join("\n");
   document.getElementById("customChinese").value = state.customChinese.join("\n");
-  document.body.classList.toggle("eye-care", state.eyeCare);
+
+  const themeButtons = document.querySelectorAll(".segmented-btn[data-theme]");
+  const activeTheme = [...themeButtons].find(button => button.dataset.theme === state.theme);
+  if (activeTheme) {
+    setActive(themeButtons, activeTheme);
+  }
+
+  applyTheme();
   updateCustomWordStatus();
 }
 
@@ -131,7 +166,9 @@ function saveSettings() {
     soundOn: state.soundOn,
     difficulty: state.difficulty,
     case: state.case,
-    eyeCare: state.eyeCare,
+    theme: state.theme,
+    eyeCare: state.theme === "eyecare",
+    fxOn: state.fxOn,
     countdownSeconds: state.countdownSeconds,
     customEnglish: state.customEnglish,
     customChinese: state.customChinese
@@ -141,6 +178,69 @@ function saveSettings() {
 function switchView(view) {
   Object.values(views).forEach(section => section.classList.remove("view-active"));
   views[view].classList.add("view-active");
+  document.body.classList.toggle("is-playing", view === "game");
+  requestAnimationFrame(updateAllSegmentIndicators);
+}
+
+function updateProgress() {
+  const total = state.sequence.length || state.size * state.size;
+  const percent = total ? Math.min(100, (state.currentIndex / total) * 100) : 0;
+  progressFill.style.width = `${percent}%`;
+}
+
+function updateComboUI() {
+  const visible = state.combo >= 3;
+  comboBadge.hidden = !visible;
+  comboBadge.textContent = `COMBO ×${state.combo}`;
+  comboBadge.classList.toggle("is-hot", state.combo >= 8);
+  grid.classList.toggle("combo-hot", visible && state.combo >= 8 && state.fxOn);
+}
+
+function resetHud() {
+  state.combo = 0;
+  updateComboUI();
+  updateProgress();
+  timerDisplay.classList.remove("is-warning");
+  grid.classList.remove("combo-hot", "is-shaking");
+  newRecordBadge.classList.add("is-hidden");
+}
+
+function renderStars(count) {
+  resultStars.innerHTML = "";
+  for (let index = 0; index < 3; index++) {
+    const star = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    star.setAttribute("viewBox", "0 0 24 24");
+    star.setAttribute("class", index < count ? "star is-filled" : "star");
+    star.setAttribute("aria-hidden", "true");
+    star.style.setProperty("--delay", `${index * 180}ms`);
+    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    path.setAttribute("d", "M12 2.6l2.86 5.8 6.4.93-4.63 4.51 1.09 6.37L12 17.2l-5.72 3.01 1.09-6.37L2.74 9.33l6.4-.93L12 2.6z");
+    star.appendChild(path);
+    resultStars.appendChild(star);
+  }
+  resultStars.setAttribute("aria-label", `${count} 颗星`);
+}
+
+function animateResultTime(targetSeconds) {
+  cancelAnimationFrame(resultTimeRaf);
+  if (!state.fxOn || prefersReducedMotion()) {
+    resultTime.textContent = formatTime(targetSeconds);
+    return;
+  }
+  const start = performance.now();
+  const duration = 450;
+  resultTime.textContent = "00:00";
+  const frame = (now) => {
+    const progress = Math.min(1, (now - start) / duration);
+    const eased = 1 - Math.pow(1 - progress, 3);
+    resultTime.textContent = formatTime(Math.round(targetSeconds * eased));
+    if (progress < 1) {
+      resultTimeRaf = requestAnimationFrame(frame);
+    } else {
+      resultTime.textContent = formatTime(targetSeconds);
+    }
+  };
+  resultTimeRaf = requestAnimationFrame(frame);
 }
 
 function generateSequence() {
@@ -179,13 +279,21 @@ function handleCellClick(button) {
   const expected = state.sequence[state.currentIndex];
   const value = button.dataset.value;
   if (`${value}` === `${expected}`) {
+    const rect = button.getBoundingClientRect();
     state.currentIndex += 1;
+    state.combo += 1;
     button.classList.add("correct", "completed");
     button.disabled = true;
-    playSound("correct");
+    if (state.fxOn) {
+      fx()?.burstParticles(rect.left + rect.width / 2, rect.top + rect.height / 2, state.theme);
+    }
+    updateProgress();
+    updateComboUI();
     if (state.currentIndex >= state.sequence.length) {
+      // 最后一格交给结算和弦，避免与普通音阶音重叠
       finishGame();
     } else {
+      fx()?.playNote(state.currentIndex - 1, state.sequence.length, state.soundOn);
       updateTarget();
     }
   } else {
@@ -197,8 +305,15 @@ function handleCellClick(button) {
       updateTimerDisplay();
     }
     if (!state.running) return;
+    state.combo = 0;
+    updateComboUI();
     button.classList.add("wrong");
-    playSound("wrong");
+    if (state.fxOn) {
+      grid.classList.add("is-shaking");
+      clearTimeout(shakeTimer);
+      shakeTimer = setTimeout(() => grid.classList.remove("is-shaking"), 260);
+    }
+    fx()?.playError(state.soundOn);
     setTimeout(() => button.classList.remove("wrong"), 300);
   }
 }
@@ -206,6 +321,14 @@ function handleCellClick(button) {
 function updateTarget() {
   const label = state.targetLabels[state.currentIndex];
   targetValue.textContent = label ?? state.sequence[state.currentIndex];
+  const container = targetValue.closest(".game-target");
+  if (container) {
+    container.classList.remove("is-popping");
+    void container.offsetWidth;
+    container.classList.add("is-popping");
+    clearTimeout(targetPopTimer);
+    targetPopTimer = setTimeout(() => container.classList.remove("is-popping"), 220);
+  }
 }
 
 function elapsedMilliseconds(now = Date.now()) {
@@ -220,6 +343,11 @@ function updateTimerDisplay() {
     ? state.countdownSeconds - state.elapsedSeconds
     : state.elapsedSeconds;
   timerDisplay.textContent = formatTime(shown);
+  const warning = state.timerMode === "countdown"
+    && state.running
+    && shown <= 10
+    && shown > 0;
+  timerDisplay.classList.toggle("is-warning", warning);
   if (state.timerMode === "countdown" && state.running && !state.paused && elapsed >= state.countdownSeconds) {
     finishGame(true);
   }
@@ -245,7 +373,9 @@ function stopTimer() {
 }
 
 function startGame() {
-  ensureAudio();
+  fx()?.unlockAudio();
+  cancelAnimationFrame(resultTimeRaf);
+  fx()?.clear();
   state.sequence = generateSequence();
   state.targetLabels = buildTargetLabels(state.sequence);
   state.currentIndex = 0;
@@ -253,6 +383,7 @@ function startGame() {
   state.paused = false;
   state.pausedAt = null;
   errorCount.textContent = "0";
+  resetHud();
   updateTarget();
   createGrid();
   overlay.classList.add("is-hidden");
@@ -267,6 +398,7 @@ function finishGame(timeout = false) {
   state.paused = false;
   state.pausedAt = null;
   overlay.classList.add("is-hidden");
+  timerDisplay.classList.remove("is-warning");
 
   const capped = state.timerMode === "countdown"
     ? Math.min(elapsed, state.countdownSeconds)
@@ -274,13 +406,26 @@ function finishGame(timeout = false) {
   const resultTimeValue = timeout ? state.countdownSeconds : capped;
   state.elapsedSeconds = capped;
 
+  const starText = timeout ? "☆☆☆" : calculateStars(resultTimeValue, state.errors);
+  const starCount = (starText.match(/★/g) || []).length;
+  const isNewBest = saveScore(resultTimeValue, state.errors, timeout);
+
   resultTitle.textContent = timeout ? "时间到！" : "完成！";
-  resultTime.textContent = formatTime(resultTimeValue);
   resultErrors.textContent = state.errors;
-  resultStars.textContent = timeout ? "☆☆☆" : calculateStars(resultTimeValue, state.errors);
-  saveScore(resultTimeValue, state.errors, timeout);
+  renderStars(starCount);
+  newRecordBadge.classList.toggle("is-hidden", !isNewBest);
+  animateResultTime(resultTimeValue);
   renderRecentScores();
   switchView("result");
+
+  if (timeout) {
+    fx()?.playTimeout(state.soundOn);
+  } else {
+    fx()?.playChord(state.soundOn);
+  }
+  if (state.fxOn && (starCount === 3 || isNewBest)) {
+    fx()?.launchConfetti(state.theme);
+  }
 }
 
 function calculateStars(time, errors) {
@@ -291,42 +436,6 @@ function calculateStars(time, errors) {
     difficulty: state.difficulty,
     mode: state.mode
   });
-}
-
-function ensureAudio() {
-  const AudioContextClass = window.AudioContext || window.webkitAudioContext;
-  if (!AudioContextClass) return null;
-  if (!audioCtx) {
-    try {
-      audioCtx = new AudioContextClass();
-    } catch (error) {
-      return null;
-    }
-  }
-  // iOS 需要在用户手势中恢复音频上下文
-  if (audioCtx.state === "suspended") {
-    audioCtx.resume().catch(() => {});
-  }
-  return audioCtx;
-}
-
-function playSound(type) {
-  if (!state.soundOn) return;
-  const ctx = ensureAudio();
-  if (!ctx) return;
-  try {
-    const oscillator = ctx.createOscillator();
-    const gain = ctx.createGain();
-    oscillator.type = "sine";
-    oscillator.frequency.value = type === "correct" ? 560 : 220;
-    gain.gain.value = 0.15;
-    oscillator.connect(gain);
-    gain.connect(ctx.destination);
-    oscillator.start();
-    oscillator.stop(ctx.currentTime + 0.15);
-  } catch (error) {
-    // 音频失败不应影响游戏
-  }
 }
 
 function scoreKeyFor(mode) {
@@ -356,12 +465,18 @@ function saveScore(time, errors, timeout) {
   const bucket = scores[key] || { best: null, recent: [] };
   bucket.recent.unshift(entry);
   bucket.recent = bucket.recent.slice(0, 10);
-  if (!timeout && (!bucket.best || time < bucket.best.time || (time === bucket.best.time && errors < bucket.best.errors))) {
+  const isNewBest = !timeout && (
+    !bucket.best
+    || time < bucket.best.time
+    || (time === bucket.best.time && errors < bucket.best.errors)
+  );
+  if (isNewBest) {
     bucket.best = entry;
   }
   scores[key] = bucket;
   writeStore(scoresKey, scores);
   renderBestStats();
+  return isNewBest;
 }
 
 function renderBestStats() {
@@ -435,9 +550,13 @@ function resumeGame() {
 }
 
 function leaveGame() {
+  cancelAnimationFrame(resultTimeRaf);
+  fx()?.clear();
   stopTimer();
   state.paused = false;
   state.pausedAt = null;
+  state.combo = 0;
+  grid.classList.remove("combo-hot", "is-shaking");
   overlay.classList.add("is-hidden");
   switchView("home");
   renderBestStats();
@@ -447,12 +566,55 @@ function restartGame() {
   startGame();
 }
 
+function ensureSegmentIndicator(segmented) {
+  let pill = segmented.querySelector(".segmented-pill");
+  if (!pill) {
+    pill = document.createElement("span");
+    pill.className = "segmented-pill";
+    pill.setAttribute("aria-hidden", "true");
+    segmented.prepend(pill);
+  }
+  return pill;
+}
+
+function updateSegmentIndicator(segmented) {
+  const pill = ensureSegmentIndicator(segmented);
+  const active = segmented.querySelector(".segmented-btn.is-active");
+  if (!active) {
+    pill.style.opacity = "0";
+    return;
+  }
+  const segmentRect = segmented.getBoundingClientRect();
+  const activeRect = active.getBoundingClientRect();
+  pill.style.opacity = "1";
+  pill.style.width = `${activeRect.width}px`;
+  pill.style.height = `${activeRect.height}px`;
+  pill.style.transform = `translate(${activeRect.left - segmentRect.left}px, ${activeRect.top - segmentRect.top}px)`;
+}
+
+function updateAllSegmentIndicators() {
+  document.querySelectorAll(".segmented").forEach(updateSegmentIndicator);
+}
+
+function initSegmentIndicators() {
+  updateAllSegmentIndicators();
+  requestAnimationFrame(updateAllSegmentIndicators);
+  if (document.fonts && document.fonts.ready) {
+    document.fonts.ready.then(updateAllSegmentIndicators).catch(() => {});
+  }
+  window.addEventListener("resize", () => requestAnimationFrame(updateAllSegmentIndicators), { passive: true });
+}
+
 function setActive(buttons, activeButton) {
   buttons.forEach(button => {
     const active = button === activeButton;
     button.classList.toggle("is-active", active);
     button.setAttribute("aria-selected", String(active));
   });
+  const segmented = activeButton.closest(".segmented");
+  if (segmented) {
+    updateSegmentIndicator(segmented);
+  }
 }
 
 function syncCustomWordsAndSave() {
@@ -491,6 +653,16 @@ function setupControls() {
     });
   });
 
+  const themeButtons = document.querySelectorAll(".segmented-btn[data-theme]");
+  themeButtons.forEach(button => {
+    button.addEventListener("click", () => {
+      setActive(themeButtons, button);
+      state.theme = button.dataset.theme;
+      applyTheme();
+      saveSettings();
+    });
+  });
+
   countdownSeconds.addEventListener("change", (event) => {
     state.countdownSeconds = clampCountdownSeconds(event.target.value);
     event.target.value = state.countdownSeconds;
@@ -505,10 +677,7 @@ function setupControls() {
   document.getElementById("backHome").addEventListener("click", leaveGame);
   document.getElementById("overlayBackHome").addEventListener("click", leaveGame);
   document.getElementById("playAgain").addEventListener("click", () => startGame());
-  document.getElementById("backHomeFromResult").addEventListener("click", () => {
-    switchView("home");
-    renderBestStats();
-  });
+  document.getElementById("backHomeFromResult").addEventListener("click", leaveGame);
 
   parentAccess.addEventListener("touchstart", handleLongPressStart, { passive: true });
   parentAccess.addEventListener("mousedown", handleLongPressStart);
@@ -529,7 +698,7 @@ function setupControls() {
 
   document.getElementById("soundToggle").addEventListener("change", (event) => {
     state.soundOn = event.target.checked;
-    if (state.soundOn) ensureAudio();
+    if (state.soundOn) fx()?.unlockAudio();
     saveSettings();
   });
   document.getElementById("difficultySelect").addEventListener("change", (event) => {
@@ -541,9 +710,11 @@ function setupControls() {
     state.case = event.target.value;
     saveSettings();
   });
-  document.getElementById("eyeCareToggle").addEventListener("change", (event) => {
-    state.eyeCare = event.target.checked;
-    document.body.classList.toggle("eye-care", state.eyeCare);
+  document.getElementById("fxToggle").addEventListener("change", (event) => {
+    state.fxOn = event.target.checked;
+    applyTheme();
+    updateComboUI();
+    if (!state.fxOn) fx()?.clear();
     saveSettings();
   });
 
@@ -552,8 +723,11 @@ function setupControls() {
   });
 
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden && state.running && !state.paused) {
-      pauseGame();
+    if (document.hidden) {
+      fx()?.clear();
+      if (state.running && !state.paused) {
+        pauseGame();
+      }
     }
   });
 }
@@ -577,6 +751,8 @@ function handleLongPressEnd() {
 function openSettings() {
   longPressTimer = null;
   parentAccess.classList.remove("is-pressing");
+  cancelAnimationFrame(resultTimeRaf);
+  fx()?.clear();
   if (views.game.classList.contains("view-active")) {
     // 进入设置时结束当前这一局，避免计时器在后台继续运行
     stopTimer();
@@ -598,6 +774,7 @@ function registerServiceWorker() {
 
 loadSettings();
 setupControls();
+initSegmentIndicators();
 renderBestStats();
 toggleCountdown();
 registerServiceWorker();

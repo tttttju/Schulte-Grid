@@ -1,10 +1,11 @@
-const CACHE = "schulte-v4";
+const CACHE = "schulte-v5";
 const ASSETS = [
   "./",
   "./index.html",
   "./style.css",
   "./words.js",
   "./core.js",
+  "./fx.js",
   "./script.js",
   "./manifest.json",
   "./icon.svg",

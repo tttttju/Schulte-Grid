@@ -4,6 +4,27 @@
   // 每次点错按钮给正计时增加 / 从倒计时扣除的秒数
   const ERROR_PENALTY_SECONDS = { easy: 0, normal: 2, hard: 5 };
   const DIFFICULTY_LABEL = { easy: "简单", normal: "标准", hard: "挑战" };
+  const THEMES = ["aurora", "neon", "eyecare"];
+  // C 大调五声音阶，跨两个八度，用于连击/进度音效
+  const PENTATONIC_FREQUENCIES = [
+    523.25, 587.33, 659.25, 783.99, 880.0,
+    1046.5, 1174.66, 1318.51, 1567.98, 1760.0, 2093.0
+  ];
+
+  function normalizeTheme(saved) {
+    const source = saved && typeof saved === "object" ? saved : {};
+    if (THEMES.includes(source.theme)) return source.theme;
+    return source.eyeCare === true ? "eyecare" : "aurora";
+  }
+
+  function noteFrequencyForProgress(index, total) {
+    if (!Number.isFinite(index) || !Number.isFinite(total) || total <= 1) {
+      return PENTATONIC_FREQUENCIES[0];
+    }
+    const ratio = Math.min(1, Math.max(0, index / (total - 1)));
+    const step = Math.round(ratio * (PENTATONIC_FREQUENCIES.length - 1));
+    return PENTATONIC_FREQUENCIES[step];
+  }
 
   function clampCountdownSeconds(value) {
     const num = Number(value);
@@ -254,7 +275,10 @@
   const api = {
     ERROR_PENALTY_SECONDS,
     DIFFICULTY_LABEL,
+    THEMES,
     clampCountdownSeconds,
+    normalizeTheme,
+    noteFrequencyForProgress,
     flattenWordBank,
     mergeWordPool,
     parseCustomWords,
