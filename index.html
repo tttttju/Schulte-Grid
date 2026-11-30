@@ -122,6 +122,17 @@
           </select>
         </div>
         <div class="form-group">
+          <label for="customEnglish">自定义英文单词</label>
+          <textarea id="customEnglish" rows="3" placeholder="每行一个英文单词，例如：rocket"></textarea>
+          <p class="hint">追加到内置英文词库，仅标准/挑战难度使用；支持换行或逗号分隔。</p>
+        </div>
+        <div class="form-group">
+          <label for="customChinese">自定义汉字</label>
+          <textarea id="customChinese" rows="3" placeholder="每行一个，1–4 个汉字，例如：狮"></textarea>
+          <p class="hint">追加到内置汉字字库；支持换行或逗号分隔。</p>
+        </div>
+        <p class="hint" id="wordBankStatus"></p>
+        <div class="form-group">
           <label>护眼模式</label>
           <label class="switch">
             <input id="eyeCareToggle" type="checkbox" />
@@ -142,6 +153,7 @@
     </div>
   </div>
 
+  <script src="words.js"></script>
   <script src="script.js"></script>
 </body>
 </html>
