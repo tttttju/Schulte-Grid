@@ -282,8 +282,13 @@ function handleCellClick(button) {
     const rect = button.getBoundingClientRect();
     state.currentIndex += 1;
     state.combo += 1;
-    button.classList.add("correct", "completed");
+    button.classList.add("correct");
     button.disabled = true;
+    setTimeout(() => {
+      if (button.isConnected) {
+        button.classList.add("completed");
+      }
+    }, 180);
     if (state.fxOn) {
       fx()?.burstParticles(rect.left + rect.width / 2, rect.top + rect.height / 2, state.theme);
     }
@@ -577,7 +582,7 @@ function ensureSegmentIndicator(segmented) {
   return pill;
 }
 
-function updateSegmentIndicator(segmented) {
+function updateSegmentIndicator(segmented, instant = false) {
   const pill = ensureSegmentIndicator(segmented);
   const active = segmented.querySelector(".segmented-btn.is-active");
   if (!active) {
@@ -586,14 +591,28 @@ function updateSegmentIndicator(segmented) {
   }
   const segmentRect = segmented.getBoundingClientRect();
   const activeRect = active.getBoundingClientRect();
+  if (activeRect.width === 0 || activeRect.height === 0) {
+    pill.dataset.ready = "false";
+    pill.style.opacity = "0";
+    return;
+  }
+  const skipTransition = instant || pill.dataset.ready !== "true";
+  if (skipTransition) {
+    pill.style.transition = "none";
+  }
   pill.style.opacity = "1";
   pill.style.width = `${activeRect.width}px`;
   pill.style.height = `${activeRect.height}px`;
   pill.style.transform = `translate(${activeRect.left - segmentRect.left}px, ${activeRect.top - segmentRect.top}px)`;
+  if (skipTransition) {
+    void pill.offsetWidth;
+    pill.style.transition = "";
+    pill.dataset.ready = "true";
+  }
 }
 
 function updateAllSegmentIndicators() {
-  document.querySelectorAll(".segmented").forEach(updateSegmentIndicator);
+  document.querySelectorAll(".segmented").forEach(segmented => updateSegmentIndicator(segmented));
 }
 
 function initSegmentIndicators() {

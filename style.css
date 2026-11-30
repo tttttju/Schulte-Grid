@@ -220,6 +220,20 @@ body {
   animation: none;
 }
 
+:root[data-theme="eyecare"] .primary-btn::after,
+:root[data-theme="eyecare"] .game-progress-fill::after {
+  display: none;
+}
+
+:root[data-theme="eyecare"] .grid button.correct {
+  box-shadow: 0 1px 0 var(--cell-edge);
+}
+
+:root[data-theme="neon"] select option {
+  background: #111a33;
+  color: #f1f5f9;
+}
+
 body.is-playing #ambientBg {
   opacity: 0.42;
   filter: saturate(0.75);
@@ -916,7 +930,6 @@ textarea {
 body.fx-off .primary-btn::after,
 body.fx-off .game-progress-fill::after,
 body.fx-off .result-stars .star.is-filled,
-body.fx-off .target-pop,
 body.fx-off .game-target.is-popping,
 body.fx-off .combo-badge,
 body.fx-off .combo-badge.is-hot,
