@@ -7,12 +7,16 @@ const wordBank = {
     "ocean", "pig", "quilt", "river", "snow", "train", "watch", "box", "cloud", "car"
   ],
   chinese: {
-    animals: ["猫", "狗", "鸟", "鱼", "兔", "马", "牛", "羊", "猴", "虎", "熊", "象", "鹿", "鸡", "鸭", "鹅", "猪", "狼", "狐", "鲸", "蝶", "蜂", "蛇", "龟", "鹿"],
-    colors: ["红", "橙", "黄", "绿", "青", "蓝", "紫", "粉", "白", "黑", "灰", "棕", "金", "银", "彩", "亮", "淡", "深", "暖", "冷", "翠", "墨", "霞", "碧", "青"],
-    traffic: ["车", "船", "飞", "桥", "路", "站", "灯", "停", "行", "转", "轮", "轨", "线", "票", "站", "门", "航", "铁", "汽", "摩", "巴", "站", "舱", "港", "站"],
+    animals: ["猫", "狗", "鸟", "鱼", "兔", "马", "牛", "羊", "猴", "虎", "熊", "象", "鹿", "鸡", "鸭", "鹅", "猪", "狼", "狐", "鲸", "蝶", "蜂", "蛇", "龟", "豹"],
+    colors: ["红", "橙", "黄", "绿", "青", "蓝", "紫", "粉", "白", "黑", "灰", "棕", "金", "银", "彩", "亮", "淡", "深", "暖", "冷", "翠", "墨", "霞", "碧", "朱"],
+    traffic: ["车", "船", "飞", "桥", "路", "站", "灯", "停", "行", "转", "轮", "轨", "线", "票", "门", "航", "铁", "汽", "摩", "巴", "舱", "港", "机", "渡", "速"],
     daily: ["桌", "椅", "杯", "碗", "勺", "衣", "鞋", "帽", "包", "床", "门", "窗", "书", "笔", "纸", "钟", "灯", "伞", "锅", "盆", "牙", "镜", "桶", "箱", "钥"]
   }
 };
+
+// 每次点错按钮给正计时增加 / 从倒计时扣除的秒数
+const ERROR_PENALTY_SECONDS = { easy: 0, normal: 2, hard: 5 };
+const DIFFICULTY_LABEL = { easy: "简单", normal: "标准", hard: "挑战" };
 
 const state = {
   mode: "number",
@@ -24,12 +28,17 @@ const state = {
   soundOn: true,
   eyeCare: false,
   sequence: [],
+  targetLabels: [],
   currentIndex: 0,
   errors: 0,
   timer: null,
   startTime: null,
+  pausedTotalMs: 0,
+  pausedAt: null,
+  penaltyMs: 0,
   elapsedSeconds: 0,
-  paused: false
+  paused: false,
+  running: false
 };
 
 const views = {
@@ -48,6 +57,7 @@ const overlayText = document.getElementById("overlayText");
 
 const bestStats = document.getElementById("bestStats");
 const recentScores = document.getElementById("recentScores");
+const resultTitle = document.getElementById("resultTitle");
 const resultTime = document.getElementById("resultTime");
 const resultErrors = document.getElementById("resultErrors");
 const resultStars = document.getElementById("resultStars");
@@ -57,14 +67,30 @@ const countdownSeconds = document.getElementById("countdownSeconds");
 
 const parentAccess = document.getElementById("parentAccess");
 let longPressTimer = null;
-
-const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+let audioCtx = null;
 
 const scoresKey = "schulte_scores";
 const settingsKey = "schulte_settings";
 
+function readStore(key, fallback) {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : fallback;
+  } catch (error) {
+    return fallback;
+  }
+}
+
+function writeStore(key, value) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch (error) {
+    // 隐私模式或存储空间不足时忽略，不影响游戏进行
+  }
+}
+
 function loadSettings() {
-  const saved = JSON.parse(localStorage.getItem(settingsKey) || "{}");
+  const saved = readStore(settingsKey, {});
   state.soundOn = saved.soundOn ?? true;
   state.difficulty = saved.difficulty ?? "normal";
   state.case = saved.case ?? "upper";
@@ -81,12 +107,12 @@ function applySettingsToUI() {
 }
 
 function saveSettings() {
-  localStorage.setItem(settingsKey, JSON.stringify({
+  writeStore(settingsKey, {
     soundOn: state.soundOn,
     difficulty: state.difficulty,
     case: state.case,
     eyeCare: state.eyeCare
-  }));
+  });
 }
 
 function switchView(view) {
@@ -97,7 +123,13 @@ function switchView(view) {
 function randomSample(array, count) {
   const copy = [...array];
   const result = [];
-  while (result.length < count && copy.length) {
+  while (result.length < count) {
+    if (!copy.length) {
+      // 样本不足时允许重复，保证格子数量完整
+      if (!array.length) break;
+      result.push(array[Math.floor(Math.random() * array.length)]);
+      continue;
+    }
     const index = Math.floor(Math.random() * copy.length);
     result.push(copy.splice(index, 1)[0]);
   }
@@ -106,18 +138,26 @@ function randomSample(array, count) {
 
 function generateSequence() {
   const total = state.size * state.size;
+  if (state.mode === "math") {
+    // 目标顺序随机，避免玩家不计算、直接按 1→N 顺序点击
+    return shuffle(Array.from({ length: total }, (_, i) => i + 1));
+  }
   if (state.mode === "number") {
-    return Array.from({ length: total }, (_, i) => i + 1);
+    const ascending = Array.from({ length: total }, (_, i) => i + 1);
+    // 挑战难度改为从大到小点击
+    return state.difficulty === "hard" ? ascending.reverse() : ascending;
   }
   if (state.mode === "english") {
     if (state.difficulty === "easy") {
-      return Array.from({ length: total }, (_, i) => String.fromCharCode(65 + i));
+      const letters = Array.from({ length: total }, (_, i) => String.fromCharCode(65 + i));
+      return letters.map(letter => state.case === "upper" ? letter : letter.toLowerCase());
     }
     const words = randomSample(wordBank.englishWords, total);
     return words.map(word => state.case === "upper" ? word.toUpperCase() : word.toLowerCase());
   }
-  const categories = Object.values(wordBank.chinese).flat();
-  return randomSample(categories, total);
+  // 去重，避免同一局出现重复汉字导致目标无法区分
+  const pool = [...new Set(Object.values(wordBank.chinese).flat())];
+  return randomSample(pool, total);
 }
 
 function shuffle(array) {
@@ -129,21 +169,149 @@ function shuffle(array) {
   return copy;
 }
 
+function randomInt(min, max) {
+  return Math.floor(Math.random() * (max - min + 1)) + min;
+}
+
+function pickRandom(items) {
+  return items[Math.floor(Math.random() * items.length)];
+}
+
+// 为某个目标数字生成一道结果等于它的算式
+function mathExpressionFor(value) {
+  const difficulty = state.difficulty;
+
+  const addition = () => {
+    if (value < 2) return null;
+    let a;
+    if (difficulty === "easy") {
+      if (value <= 10) a = randomInt(1, value - 1);
+      else if (value <= 20) a = randomInt(10, value - 1);
+      else a = 20;
+    } else if (difficulty === "normal") {
+      const minA = Math.max(1, value - 20);
+      a = randomInt(minA, Math.min(20, value - 1));
+    } else {
+      a = randomInt(1, Math.min(40, value - 1));
+    }
+    return `${a} + ${value - a}`;
+  };
+
+  const subtraction = () => {
+    const maxOffset = difficulty === "easy" ? 5 : difficulty === "hard" ? 25 : 12;
+    const b = randomInt(1, maxOffset);
+    return `${value + b} - ${b}`;
+  };
+
+  const multiplication = () => {
+    const pairs = [];
+    for (let a = 2; a <= 9; a++) {
+      const b = value / a;
+      if (Number.isInteger(b) && b >= 2 && b <= 9) pairs.push([a, b]);
+    }
+    if (!pairs.length) return null;
+    const [a, b] = pickRandom(pairs);
+    return `${a} × ${b}`;
+  };
+
+  const division = () => {
+    const b = randomInt(2, 4);
+    return `${value * b} ÷ ${b}`;
+  };
+
+  const productPlus = () => {
+    const options = [];
+    for (let a = 2; a <= 9; a++) {
+      for (let b = 2; b <= 9; b++) {
+        const c = value - a * b;
+        if (c >= 1 && c <= 9) options.push([a, b, c]);
+      }
+    }
+    if (!options.length) return null;
+    const [a, b, c] = pickRandom(options);
+    return `${a} × ${b} + ${c}`;
+  };
+
+  const productMinus = () => {
+    const options = [];
+    for (let a = 2; a <= 9; a++) {
+      for (let b = 2; b <= 9; b++) {
+        const c = a * b - value;
+        if (c >= 1 && c <= 9) options.push([a, b, c]);
+      }
+    }
+    if (!options.length) return null;
+    const [a, b, c] = pickRandom(options);
+    return `${a} × ${b} - ${c}`;
+  };
+
+  const productGroup = () => {
+    const options = [];
+    for (let a = 2; a <= 5; a++) {
+      if (value % a !== 0) continue;
+      const sum = value / a;
+      for (let b = 1; b < sum; b++) {
+        const c = sum - b;
+        if (b <= 9 && c >= 1 && c <= 9) options.push([a, b, c]);
+      }
+    }
+    if (!options.length) return null;
+    const [a, b, c] = pickRandom(options);
+    return `${a} × （${b} + ${c}）`;
+  };
+
+  const sumDivided = () => {
+    const options = [];
+    for (let c = 2; c <= 4; c++) {
+      const sum = value * c;
+      for (let a = 1; a < sum; a++) {
+        const b = sum - a;
+        if (a <= 30 && b >= 1 && b <= 30) options.push([a, b, c]);
+      }
+    }
+    if (!options.length) return null;
+    const [a, b, c] = pickRandom(options);
+    return `（${a} + ${b}）÷ ${c}`;
+  };
+
+  const candidates = difficulty === "easy"
+    ? [addition, subtraction]
+    : difficulty === "normal"
+      ? [addition, subtraction, multiplication]
+      : [addition, subtraction, multiplication, division, productPlus, productMinus, productGroup, sumDivided];
+
+  for (const builder of shuffle(candidates)) {
+    const expression = builder();
+    if (expression) return expression;
+  }
+  return String(value);
+}
+
+function buildTargetLabels(sequence) {
+  if (state.mode !== "math") {
+    return sequence.map(value => String(value));
+  }
+  return sequence.map(value => `${mathExpressionFor(value)} = ?`);
+}
+
 function createGrid() {
   grid.innerHTML = "";
   grid.style.gridTemplateColumns = `repeat(${state.size}, 1fr)`;
-  const items = shuffle(state.sequence);
-  items.forEach(value => {
+  shuffle(state.sequence).forEach(value => {
     const button = document.createElement("button");
+    button.type = "button";
     button.textContent = value;
     button.dataset.value = value;
+    if (String(value).length > 6) {
+      button.classList.add("long-text");
+    }
     button.addEventListener("click", () => handleCellClick(button));
     grid.appendChild(button);
   });
 }
 
 function handleCellClick(button) {
-  if (state.paused) return;
+  if (state.paused || !state.running) return;
   const expected = state.sequence[state.currentIndex];
   const value = button.dataset.value;
   if (`${value}` === `${expected}`) {
@@ -159,6 +327,11 @@ function handleCellClick(button) {
   } else {
     state.errors += 1;
     errorCount.textContent = state.errors;
+    const penalty = ERROR_PENALTY_SECONDS[state.difficulty] ?? 0;
+    if (penalty > 0) {
+      state.penaltyMs += penalty * 1000;
+      updateTimerDisplay();
+    }
     button.classList.add("wrong");
     playSound("wrong");
     setTimeout(() => button.classList.remove("wrong"), 300);
@@ -166,191 +339,287 @@ function handleCellClick(button) {
 }
 
 function updateTarget() {
-  targetValue.textContent = state.sequence[state.currentIndex];
+  const label = state.targetLabels[state.currentIndex];
+  targetValue.textContent = label ?? state.sequence[state.currentIndex];
 }
 
 function formatTime(seconds) {
-  const min = String(Math.floor(seconds / 60)).padStart(2, "0");
-  const sec = String(seconds % 60).padStart(2, "0");
+  const safe = Math.max(0, Math.floor(seconds));
+  const min = String(Math.floor(safe / 60)).padStart(2, "0");
+  const sec = String(safe % 60).padStart(2, "0");
   return `${min}:${sec}`;
 }
 
-function startTimer() {
-  state.elapsedSeconds = 0;
-  if (state.timer) clearInterval(state.timer);
-  state.startTime = Date.now();
-  if (state.timerMode === "countdown") {
-    state.elapsedSeconds = state.countdownSeconds;
-    timerDisplay.textContent = formatTime(state.elapsedSeconds);
+function elapsedMilliseconds(now = Date.now()) {
+  if (state.startTime === null) return 0;
+  const paused = state.pausedTotalMs + (state.paused && state.pausedAt ? now - state.pausedAt : 0);
+  return Math.max(0, now - state.startTime - paused + state.penaltyMs);
+}
+
+function updateTimerDisplay() {
+  const elapsed = Math.floor(elapsedMilliseconds() / 1000);
+  const limit = state.timerMode === "countdown" ? state.countdownSeconds : Infinity;
+  state.elapsedSeconds = Math.min(elapsed, limit);
+  const shown = state.timerMode === "countdown"
+    ? state.countdownSeconds - state.elapsedSeconds
+    : state.elapsedSeconds;
+  timerDisplay.textContent = formatTime(shown);
+  if (state.timerMode === "countdown" && state.running && !state.paused && elapsed >= state.countdownSeconds) {
+    finishGame(true);
   }
-  state.timer = setInterval(() => {
-    if (state.paused) return;
-    if (state.timerMode === "countup") {
-      state.elapsedSeconds = Math.floor((Date.now() - state.startTime) / 1000);
-      timerDisplay.textContent = formatTime(state.elapsedSeconds);
-    } else {
-      state.elapsedSeconds -= 1;
-      timerDisplay.textContent = formatTime(state.elapsedSeconds);
-      if (state.elapsedSeconds <= 0) {
-        finishGame(true);
-      }
-    }
-  }, 1000);
+}
+
+function startTimer() {
+  stopTimer();
+  state.startTime = Date.now();
+  state.pausedTotalMs = 0;
+  state.pausedAt = null;
+  state.penaltyMs = 0;
+  state.elapsedSeconds = 0;
+  state.paused = false;
+  state.running = true;
+  updateTimerDisplay();
+  state.timer = setInterval(updateTimerDisplay, 200);
 }
 
 function stopTimer() {
   if (state.timer) clearInterval(state.timer);
   state.timer = null;
+  state.running = false;
 }
 
 function startGame() {
+  ensureAudio();
   state.sequence = generateSequence();
+  state.targetLabels = buildTargetLabels(state.sequence);
   state.currentIndex = 0;
   state.errors = 0;
   state.paused = false;
+  state.pausedAt = null;
   errorCount.textContent = "0";
   updateTarget();
   createGrid();
+  overlay.classList.add("is-hidden");
   startTimer();
   switchView("game");
 }
 
 function finishGame(timeout = false) {
+  if (!state.running) return;
+  const elapsed = Math.floor(elapsedMilliseconds() / 1000);
   stopTimer();
+  state.paused = false;
+  state.pausedAt = null;
   overlay.classList.add("is-hidden");
-  const totalTime = state.timerMode === "countdown" ? state.countdownSeconds - state.elapsedSeconds : state.elapsedSeconds;
-  const resultTimeValue = timeout ? state.countdownSeconds : totalTime;
+
+  const capped = state.timerMode === "countdown"
+    ? Math.min(elapsed, state.countdownSeconds)
+    : elapsed;
+  const resultTimeValue = timeout ? state.countdownSeconds : capped;
+  state.elapsedSeconds = capped;
+
+  resultTitle.textContent = timeout ? "时间到！" : "完成！";
   resultTime.textContent = formatTime(resultTimeValue);
   resultErrors.textContent = state.errors;
-  resultStars.textContent = calculateStars(resultTimeValue, state.errors);
+  resultStars.textContent = timeout ? "☆☆☆" : calculateStars(resultTimeValue, state.errors);
   saveScore(resultTimeValue, state.errors, timeout);
   renderRecentScores();
   switchView("result");
 }
 
 function calculateStars(time, errors) {
+  const cells = state.size * state.size;
+  const difficultyMultiplier = state.difficulty === "easy" ? 1.2 : state.difficulty === "hard" ? 0.85 : 1;
+  // 数学模式多一步心算，时间阈值相应放宽
+  const modeMultiplier = state.mode === "math" ? 1.5 : 1;
+  const multiplier = difficultyMultiplier * modeMultiplier;
   let score = 3;
-  if (time > 90) score -= 1;
-  if (time > 150) score -= 1;
+  if (time > cells * 3 * multiplier) score -= 1;
+  if (time > cells * 5 * multiplier) score -= 1;
   if (errors > 0) score -= 1;
   if (errors > 3) score -= 1;
-  if (score < 1) score = 1;
+  score = Math.max(1, score);
   return "★".repeat(score) + "☆".repeat(3 - score);
+}
+
+function ensureAudio() {
+  const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+  if (!AudioContextClass) return null;
+  if (!audioCtx) {
+    try {
+      audioCtx = new AudioContextClass();
+    } catch (error) {
+      return null;
+    }
+  }
+  // iOS 需要在用户手势中恢复音频上下文
+  if (audioCtx.state === "suspended") {
+    audioCtx.resume().catch(() => {});
+  }
+  return audioCtx;
 }
 
 function playSound(type) {
   if (!state.soundOn) return;
-  if (!audioCtx) return;
-  const oscillator = audioCtx.createOscillator();
-  const gain = audioCtx.createGain();
-  oscillator.type = "sine";
-  oscillator.frequency.value = type === "correct" ? 560 : 220;
-  gain.gain.value = 0.15;
-  oscillator.connect(gain);
-  gain.connect(audioCtx.destination);
-  oscillator.start();
-  oscillator.stop(audioCtx.currentTime + 0.15);
+  const ctx = ensureAudio();
+  if (!ctx) return;
+  try {
+    const oscillator = ctx.createOscillator();
+    const gain = ctx.createGain();
+    oscillator.type = "sine";
+    oscillator.frequency.value = type === "correct" ? 560 : 220;
+    gain.gain.value = 0.15;
+    oscillator.connect(gain);
+    gain.connect(ctx.destination);
+    oscillator.start();
+    oscillator.stop(ctx.currentTime + 0.15);
+  } catch (error) {
+    // 音频失败不应影响游戏
+  }
+}
+
+function scoreKeyFor(mode) {
+  return `${mode}_${state.size}_${state.timerMode}_${state.difficulty}`;
+}
+
+function currentScoreKey() {
+  return scoreKeyFor(state.mode);
 }
 
 function saveScore(time, errors, timeout) {
-  const key = `${state.mode}_${state.size}_${state.timerMode}`;
-  const scores = JSON.parse(localStorage.getItem(scoresKey) || "{}");
+  const key = currentScoreKey();
+  const scores = readStore(scoresKey, {});
   const entry = {
     time,
     errors,
     timeout,
+    difficulty: state.difficulty,
     date: new Date().toLocaleDateString()
   };
-  scores[key] = scores[key] || { best: null, recent: [] };
-  scores[key].recent.unshift(entry);
-  scores[key].recent = scores[key].recent.slice(0, 10);
-  if (!timeout && (!scores[key].best || time < scores[key].best.time || (time === scores[key].best.time && errors < scores[key].best.errors))) {
-    scores[key].best = entry;
+  const bucket = scores[key] || { best: null, recent: [] };
+  bucket.recent.unshift(entry);
+  bucket.recent = bucket.recent.slice(0, 10);
+  if (!timeout && (!bucket.best || time < bucket.best.time || (time === bucket.best.time && errors < bucket.best.errors))) {
+    bucket.best = entry;
   }
-  localStorage.setItem(scoresKey, JSON.stringify(scores));
+  scores[key] = bucket;
+  writeStore(scoresKey, scores);
   renderBestStats();
 }
 
 function renderBestStats() {
-  const scores = JSON.parse(localStorage.getItem(scoresKey) || "{}");
-  const modes = ["number", "english", "chinese"];
+  const scores = readStore(scoresKey, {});
+  const modes = [
+    ["number", "数字"],
+    ["math", "数学"],
+    ["english", "英文"],
+    ["chinese", "汉字"]
+  ];
   bestStats.innerHTML = "";
-  modes.forEach(mode => {
-    const key = `${mode}_${state.size}_${state.timerMode}`;
-    const record = scores[key]?.best;
-    const label = mode === "number" ? "数字" : mode === "english" ? "英文" : "汉字";
+  modes.forEach(([mode, label]) => {
+    const record = scores[scoreKeyFor(mode)]?.best;
     const card = document.createElement("div");
     card.className = "stats-card";
-    card.innerHTML = `
-      <strong>${label}</strong>
-      <div>${record ? `${formatTime(record.time)} / 错误 ${record.errors}` : "暂无成绩"}</div>
-    `;
+    const title = document.createElement("strong");
+    title.textContent = `${label} · ${DIFFICULTY_LABEL[state.difficulty]}`;
+    const detail = document.createElement("div");
+    detail.textContent = record ? `${formatTime(record.time)} / 错误 ${record.errors}` : "暂无成绩";
+    card.append(title, detail);
     bestStats.appendChild(card);
   });
 }
 
 function renderRecentScores() {
-  const key = `${state.mode}_${state.size}_${state.timerMode}`;
-  const scores = JSON.parse(localStorage.getItem(scoresKey) || "{}");
-  const recent = scores[key]?.recent || [];
+  const scores = readStore(scoresKey, {});
+  const recent = scores[currentScoreKey()]?.recent || [];
   recentScores.innerHTML = "<h3>最近 10 次</h3>";
   if (!recent.length) {
-    recentScores.innerHTML += "<p>暂无记录</p>";
+    const empty = document.createElement("p");
+    empty.textContent = "暂无记录";
+    recentScores.appendChild(empty);
     return;
   }
   recent.forEach(item => {
     const div = document.createElement("div");
-    div.textContent = `${item.date} - ${formatTime(item.time)} - 错误 ${item.errors}`;
+    const suffix = item.timeout ? " · 超时" : "";
+    div.textContent = `${item.date} - ${formatTime(item.time)} - 错误 ${item.errors}${suffix}`;
     recentScores.appendChild(div);
   });
 }
 
+function clearScores() {
+  if (!window.confirm("确定要清除所有成绩记录吗？")) return;
+  writeStore(scoresKey, {});
+  renderBestStats();
+}
+
 function toggleCountdown() {
-  if (state.timerMode === "countdown") {
-    countdownConfig.classList.remove("is-hidden");
-  } else {
-    countdownConfig.classList.add("is-hidden");
-  }
+  countdownConfig.classList.toggle("is-hidden", state.timerMode !== "countdown");
 }
 
 function pauseGame() {
+  if (!state.running || state.paused) return;
   state.paused = true;
+  state.pausedAt = Date.now();
   overlay.classList.remove("is-hidden");
   overlayText.textContent = "已暂停";
 }
 
 function resumeGame() {
+  if (!state.paused) return;
+  if (state.pausedAt !== null) {
+    state.pausedTotalMs += Date.now() - state.pausedAt;
+    state.pausedAt = null;
+  }
   state.paused = false;
   overlay.classList.add("is-hidden");
+  updateTimerDisplay();
+}
+
+function leaveGame() {
+  stopTimer();
+  state.paused = false;
+  state.pausedAt = null;
+  overlay.classList.add("is-hidden");
+  switchView("home");
+  renderBestStats();
 }
 
 function restartGame() {
-  stopTimer();
   startGame();
 }
 
+function setActive(buttons, activeButton) {
+  buttons.forEach(button => {
+    const active = button === activeButton;
+    button.classList.toggle("is-active", active);
+    button.setAttribute("aria-selected", String(active));
+  });
+}
+
 function setupControls() {
-  document.querySelectorAll(".segmented-btn[data-mode]").forEach(button => {
+  const modeButtons = document.querySelectorAll(".segmented-btn[data-mode]");
+  modeButtons.forEach(button => {
     button.addEventListener("click", () => {
-      document.querySelectorAll(".segmented-btn[data-mode]").forEach(btn => btn.classList.remove("is-active"));
-      button.classList.add("is-active");
+      setActive(modeButtons, button);
       state.mode = button.dataset.mode;
+      renderBestStats();
     });
   });
 
-  document.querySelectorAll(".segmented-btn[data-size]").forEach(button => {
+  const sizeButtons = document.querySelectorAll(".segmented-btn[data-size]");
+  sizeButtons.forEach(button => {
     button.addEventListener("click", () => {
-      document.querySelectorAll(".segmented-btn[data-size]").forEach(btn => btn.classList.remove("is-active"));
-      button.classList.add("is-active");
+      setActive(sizeButtons, button);
       state.size = Number(button.dataset.size);
       renderBestStats();
     });
   });
 
-  document.querySelectorAll(".segmented-btn[data-timer]").forEach(button => {
+  const timerButtons = document.querySelectorAll(".segmented-btn[data-timer]");
+  timerButtons.forEach(button => {
     button.addEventListener("click", () => {
-      document.querySelectorAll(".segmented-btn[data-timer]").forEach(btn => btn.classList.remove("is-active"));
-      button.classList.add("is-active");
+      setActive(timerButtons, button);
       state.timerMode = button.dataset.timer;
       toggleCountdown();
       renderBestStats();
@@ -359,7 +628,7 @@ function setupControls() {
 
   countdownSeconds.addEventListener("change", (event) => {
     const value = Number(event.target.value);
-    state.countdownSeconds = Math.min(300, Math.max(10, value));
+    state.countdownSeconds = Math.min(300, Math.max(10, value || 60));
     event.target.value = state.countdownSeconds;
   });
 
@@ -367,26 +636,34 @@ function setupControls() {
   document.getElementById("pauseGame").addEventListener("click", pauseGame);
   document.getElementById("resumeGame").addEventListener("click", resumeGame);
   document.getElementById("restartGame").addEventListener("click", restartGame);
-  document.getElementById("backHome").addEventListener("click", () => {
-    stopTimer();
-    switchView("home");
-  });
+  document.getElementById("backHome").addEventListener("click", leaveGame);
+  document.getElementById("overlayBackHome").addEventListener("click", leaveGame);
   document.getElementById("playAgain").addEventListener("click", () => startGame());
-  document.getElementById("backHomeFromResult").addEventListener("click", () => switchView("home"));
+  document.getElementById("backHomeFromResult").addEventListener("click", () => {
+    switchView("home");
+    renderBestStats();
+  });
 
   parentAccess.addEventListener("touchstart", handleLongPressStart);
   parentAccess.addEventListener("mousedown", handleLongPressStart);
   parentAccess.addEventListener("touchend", handleLongPressEnd);
+  parentAccess.addEventListener("touchcancel", handleLongPressEnd);
+  parentAccess.addEventListener("touchmove", handleLongPressEnd, { passive: true });
   parentAccess.addEventListener("mouseup", handleLongPressEnd);
   parentAccess.addEventListener("mouseleave", handleLongPressEnd);
+  parentAccess.addEventListener("contextmenu", (event) => event.preventDefault());
 
   document.getElementById("closeSettings").addEventListener("click", () => {
     saveSettings();
+    renderBestStats();
     switchView("home");
   });
 
+  document.getElementById("clearScores").addEventListener("click", clearScores);
+
   document.getElementById("soundToggle").addEventListener("change", (event) => {
     state.soundOn = event.target.checked;
+    if (state.soundOn) ensureAudio();
   });
   document.getElementById("difficultySelect").addEventListener("change", (event) => {
     state.difficulty = event.target.value;
@@ -398,19 +675,48 @@ function setupControls() {
     state.eyeCare = event.target.checked;
     document.body.classList.toggle("eye-care", state.eyeCare);
   });
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden && state.running && !state.paused) {
+      pauseGame();
+    }
+  });
 }
 
-function handleLongPressStart() {
-  longPressTimer = setTimeout(() => {
-    switchView("settings");
-  }, 3000);
+function handleLongPressStart(event) {
+  if (event.type === "mousedown" && event.button !== 0) return;
+  clearTimeout(longPressTimer);
+  longPressTimer = setTimeout(openSettings, 3000);
 }
 
 function handleLongPressEnd() {
-  if (longPressTimer) clearTimeout(longPressTimer);
+  clearTimeout(longPressTimer);
+  longPressTimer = null;
+}
+
+function openSettings() {
+  longPressTimer = null;
+  if (views.game.classList.contains("view-active")) {
+    // 进入设置时结束当前这一局，避免计时器在后台继续运行
+    stopTimer();
+    state.paused = false;
+    state.pausedAt = null;
+    overlay.classList.add("is-hidden");
+  }
+  renderBestStats();
+  switchView("settings");
+}
+
+function registerServiceWorker() {
+  if (!("serviceWorker" in navigator)) return;
+  if (location.protocol !== "http:" && location.protocol !== "https:") return;
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("./sw.js").catch(() => {});
+  });
 }
 
 loadSettings();
 setupControls();
 renderBestStats();
 toggleCountdown();
+registerServiceWorker();
