@@ -8,8 +8,17 @@ function evalMathExpression(expr) {
     .replace(/÷/g, "/")
     .replace(/（/g, "(")
     .replace(/）/g, ")");
-  assert.match(normalized, /^[\d+\-*/()\s]+$/, `unexpected tokens in expression: ${expr}`);
+  assert.match(normalized, /^[\d.+\-*/()\s]+$/, `unexpected tokens in expression: ${expr}`);
   return Function(`"use strict"; return (${normalized});`)();
+}
+
+function assertExpressionValue(expr, expected, label) {
+  const actual = evalMathExpression(expr);
+  assert.ok(
+    Math.abs(actual - expected) < 1e-9,
+    `${label} value=${expected} expr="${expr}" => ${actual}`
+  );
+  assert.ok(!/e[+-]/i.test(expr), `expression should not use exponent notation: ${expr}`);
 }
 
 test("clampCountdownSeconds clamps and falls back properly", () => {
@@ -109,15 +118,190 @@ test("generateSequence handles all modes and difficulties", () => {
   assert.ok(words.every(w => w === w.toUpperCase()));
 });
 
-test("mathExpressionFor always evaluates to the target value", () => {
+test("default math difficulties still generate exact expressions", () => {
   for (const difficulty of ["easy", "normal", "hard"]) {
     for (let value = 1; value <= 25; value++) {
       for (let trial = 0; trial < 10; trial++) {
         const expr = core.mathExpressionFor(value, difficulty);
-        assert.equal(evalMathExpression(expr), value, `${difficulty} value=${value} expr="${expr}"`);
+        assertExpressionValue(expr, value, `default-${difficulty}`);
       }
     }
   }
+});
+
+test("every legal operation combination generates valid expressions", () => {
+  const allOps = core.MATH_OPS;
+  for (let mask = 1; mask < (1 << allOps.length); mask++) {
+    const ops = allOps.filter((_, index) => mask & (1 << index));
+    const config = core.normalizeMathConfig({
+      mode: "custom",
+      ops,
+      maxNumber: 20,
+      allowParentheses: true,
+      allowDecimal: true
+    });
+    for (let value = 1; value <= 25; value++) {
+      for (let trial = 0; trial < 5; trial++) {
+        const expr = core.mathExpressionFor(value, "easy", Math.random, config);
+        assert.ok(expr && expr.length > 0, `empty for ops=${ops.join("+")} value=${value}`);
+        assertExpressionValue(expr, value, `ops=${ops.join("+")}`);
+      }
+    }
+  }
+});
+
+test("normalizeMathConfig normalizes invalid custom settings", () => {
+  assert.deepEqual(core.normalizeMathConfig(), {
+    mode: "default",
+    ops: ["add", "sub"],
+    maxNumber: 100,
+    allowParentheses: false,
+    allowDecimal: false
+  });
+  assert.deepEqual(core.normalizeMathConfig(null), {
+    mode: "default",
+    ops: ["add", "sub"],
+    maxNumber: 100,
+    allowParentheses: false,
+    allowDecimal: false
+  });
+  assert.deepEqual(
+    core.normalizeMathConfig({
+      mode: "custom",
+      ops: ["mul", "bad", "mul", "add"],
+      maxNumber: 50,
+      allowParentheses: true,
+      allowDecimal: true
+    }),
+    {
+      mode: "custom",
+      ops: ["mul", "add"],
+      maxNumber: 50,
+      allowParentheses: true,
+      allowDecimal: true
+    }
+  );
+  assert.deepEqual(core.normalizeMathConfig({ mode: "nope", ops: [], maxNumber: 999 }), {
+    mode: "default",
+    ops: ["add", "sub"],
+    maxNumber: 100,
+    allowParentheses: false,
+    allowDecimal: false
+  });
+  assert.deepEqual(core.normalizeMathConfig({ maxNumber: "20", allowDecimal: "yes" }), {
+    mode: "default",
+    ops: ["add", "sub"],
+    maxNumber: 20,
+    allowParentheses: false,
+    allowDecimal: false
+  });
+});
+
+test("math presets generate valid expressions for all target values", () => {
+  assert.equal(core.MATH_PRESETS.length, 4);
+  for (const preset of core.MATH_PRESETS) {
+    const config = core.normalizeMathConfig({ mode: "custom", ...preset.config });
+    for (let value = 1; value <= 25; value++) {
+      for (let trial = 0; trial < 20; trial++) {
+        const expr = core.mathExpressionFor(value, "normal", Math.random, config);
+        assert.ok(expr && expr.length > 0, `empty expression for ${preset.id} value=${value}`);
+        assertExpressionValue(expr, value, preset.id);
+      }
+    }
+  }
+});
+
+test("single-operation custom configs fall back safely", () => {
+  const configs = [
+    core.normalizeMathConfig({ mode: "custom", ops: ["mul"], maxNumber: 10 }),
+    core.normalizeMathConfig({ mode: "custom", ops: ["div"], maxNumber: 10 }),
+    core.normalizeMathConfig({ mode: "custom", ops: ["mul"], maxNumber: 200 })
+  ];
+  for (const config of configs) {
+    for (let value = 1; value <= 25; value++) {
+      for (let trial = 0; trial < 10; trial++) {
+        const expr = core.mathExpressionFor(value, "normal", Math.random, config);
+        assert.ok(expr && expr.length > 0);
+        assertExpressionValue(expr, value, `ops=${config.ops.join("+")}`);
+      }
+    }
+  }
+});
+
+test("parentheses and decimal configs stay exact and well formed", () => {
+  const parenthesized = core.normalizeMathConfig({
+    mode: "custom",
+    ops: ["mixed"],
+    maxNumber: 100,
+    allowParentheses: true
+  });
+  for (let value = 1; value <= 25; value++) {
+    for (let trial = 0; trial < 20; trial++) {
+      assertExpressionValue(
+        core.mathExpressionFor(value, "normal", Math.random, parenthesized),
+        value,
+        "parenthesized"
+      );
+    }
+  }
+
+  const decimal = core.normalizeMathConfig({
+    mode: "custom",
+    ops: ["add", "sub"],
+    maxNumber: 100,
+    allowDecimal: true
+  });
+  let decimalSeen = false;
+  for (let value = 1; value <= 25; value++) {
+    for (let trial = 0; trial < 40; trial++) {
+      const expr = core.mathExpressionFor(value, "normal", Math.random, decimal);
+      if (expr.includes(".")) {
+        decimalSeen = true;
+        assert.match(expr, /^\d+\.\d [+\-] \d+\.\d$/, `unexpected decimal format: ${expr}`);
+      }
+      assertExpressionValue(expr, value, "decimal");
+    }
+  }
+  assert.ok(decimalSeen, "expected at least one decimal expression");
+});
+
+test("scoreKeyFor isolates custom math buckets", () => {
+  const custom = core.normalizeMathConfig({ mode: "custom", ops: ["add"], maxNumber: 20 });
+  const defaultConfig = core.normalizeMathConfig({});
+  assert.equal(
+    core.scoreKeyFor({
+      mode: "math", size: 4, timerMode: "countup", difficulty: "easy", mathConfig: custom
+    }),
+    "math_4_countup_custom"
+  );
+  assert.equal(
+    core.scoreKeyFor({
+      mode: "math", size: 4, timerMode: "countdown", countdownSeconds: 90, difficulty: "easy", mathConfig: custom
+    }),
+    "math_4_countdown_90_custom"
+  );
+  assert.equal(
+    core.scoreKeyFor({
+      mode: "math", size: 4, timerMode: "countup", difficulty: "easy", mathConfig: defaultConfig
+    }),
+    "math_4_countup_easy"
+  );
+  assert.equal(
+    core.scoreKeyFor({
+      mode: "number", size: 4, timerMode: "countup", difficulty: "easy", mathConfig: custom
+    }),
+    "number_4_countup_easy"
+  );
+});
+
+test("buildTargetLabels uses custom math rules when provided", () => {
+  const config = core.normalizeMathConfig({ mode: "custom", ops: ["add"], maxNumber: 20 });
+  const labels = core.buildTargetLabels([1, 2, 3, 12], "math", "normal", Math.random, config);
+  assert.equal(labels.length, 4);
+  labels.forEach((label, index) => {
+    assert.match(label, / = \?$/);
+    assertExpressionValue(label.replace(" = ?", ""), [1, 2, 3, 12][index], "buildTargetLabels");
+  });
 });
 
 test("elapsedMilliseconds accounts for pauses and penalties", () => {
