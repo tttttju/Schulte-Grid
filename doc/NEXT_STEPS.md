@@ -17,7 +17,9 @@
 | ✅ 已完成 | 英语模式「中英翻译寻找」（看英找中 / 看中找英 + 词义映射） | 详见 [doc/ENGLISH_TRANSLATION_MODE_PLAN.md](ENGLISH_TRANSLATION_MODE_PLAN.md)，已实现三玩法切换、中英词库、自定义翻译词条、独立成绩桶与 1.3× 星级系数 |
 | ✅ 已完成 | 汉字模式「看字找拼音」（看字找拼音 / 看拼音找字 + 同音去重） | 详见 [doc/CHINESE_PINYIN_MODE_PLAN.md](CHINESE_PINYIN_MODE_PLAN.md)，已实现三玩法切换、98 字带调拼音、数字声调转换、独立成绩桶与 1.3× 星级系数 |
 | ✅ 已完成 | 英语模式「看图找单词」（离线 SVG/图片/Emoji 图像目标 + 防撞图） | 详见 [doc/ENGLISH_IMAGE_MODE_PLAN.md](ENGLISH_IMAGE_MODE_PLAN.md)，已实现 49 词唯一视觉标识、图像目标 HUD、自定义 Emoji、视觉键去重与独立成绩桶 |
-| ⬜ 待实现 | 英文词库按难度分级（`normal` / `hard`） | 详见第 3 节 |
+| ✅ 已完成 | 英语考级词汇模式（KET / PET 词表 + 单元区间 + 掌握度与智能复习） | 详见 [doc/ENGLISH_CUSTOM_DIFFICULTY_PLAN.md](ENGLISH_CUSTOM_DIFFICULTY_PLAN.md)，已实现 `english-levels.js`（KET 1,870 词 / PET 新增 1,235 词）、单元选词、`schulte_vocab` 掌握度、三段进度条、独立成绩分桶与词汇徽章；原第 3 节「英文词库按难度分级」方案由该文档替代 |
+| ⬜ 待实现 | PET 词表配图词扩充到 150 个 | 当前 PET 表 138 个配图词（目标 150），后续数据修订补齐 |
+| ⬜ 待实现 | 最近成绩记录精确到分钟（`playedAt` + 兼容旧数据） | 详见第 5 节 |
 | ⬜ 待实现 | 最近成绩记录精确到分钟（`playedAt` + 兼容旧数据） | 详见第 5 节 |
 | ⬜ 待实现 | 暂停遮罩支持直接重开（`#overlayRestart`） | 详见第 6 节 |
 | ⬜ 待实现 | Playwright E2E 自动化测试与 GitHub Actions CI | 详见第 7 节 |
@@ -66,9 +68,15 @@
 
 按 [doc/ENGLISH_IMAGE_MODE_PLAN.md](ENGLISH_IMAGE_MODE_PLAN.md) 实现图像目标 HUD、49 词唯一视觉标识（Emoji + 7 个内联 SVG）、自定义 Emoji、视觉键去重、独立成绩桶与 `1.3×` 星级时间系数；`CACHE` 升级至 `schulte-v9`。
 
+### PR 8：英语考级词汇（✅ 已完成）
+
+按 [doc/ENGLISH_CUSTOM_DIFFICULTY_PLAN.md](ENGLISH_CUSTOM_DIFFICULTY_PLAN.md) 一次性完成原 PR 1–5 的功能：`english-levels.js` 词表（KET 1,870 词 / PET 新增 1,235 词，合并后词与释义均唯一）、`englishConfig` 与单元切分选词、`schulte_vocab` 掌握度与智能复习、三段式进度条与首页摘要、结果页词汇统计、新掌握积分与 3 枚词汇徽章、看图找词配图补齐（两表合计 422 个配图词）；词条校验放宽为支持连字符与撇号；`CACHE` 升级至 `schulte-v13`。已知偏差：PET 表配图词 138 个（目标 150），见第 0 节待办。
+
 各 PR 分开交付，便于功能回归、视觉走查和测试配置独立审查。
 
-## 3. 英文词库按难度分级
+## 3. 英文词库按难度分级（已被替代）
+
+> **本节方案已由 [doc/ENGLISH_CUSTOM_DIFFICULTY_PLAN.md](ENGLISH_CUSTOM_DIFFICULTY_PLAN.md) 的考级词汇模式替代并实现**：家长可直接选择 KET / PET 词表与单元区间，掌握度按单词记录，不再维护 `normal` / `hard` 难度词库。以下原文仅供追溯。
 
 ### 3.1 目标行为
 

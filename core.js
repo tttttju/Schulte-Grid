@@ -23,6 +23,15 @@
   const ENGLISH_STYLES = ["match", "en2zh", "zh2en", "img2en"];
   const CHINESE_STYLES = ["match", "hanzi2pinyin", "pinyin2hanzi"];
 
+  // 考级词汇（KET / PET）：词条允许连字符与撇号，首字符必须是字母
+  const EXAM_WORD_PATTERN = /^[a-z][a-z'-]{0,19}$/i;
+  // 每单元词数：5×5 满格正好覆盖一个单元
+  const EXAM_UNIT_SIZE = 25;
+  const EXAM_LIST_IDS = ["ket", "pet"];
+  // 掌握阶段 -> 下次复习间隔（天）；阶段 1 当天即可复习，阶段 5 为保持性复习
+  const VOCAB_STAGE_INTERVAL_DAYS = { 1: 0, 2: 1, 3: 3, 4: 7, 5: 15 };
+  const DAY_MS = 86400000;
+
   function normalizeEnglishStyle(value) {
     return ENGLISH_STYLES.includes(value) ? value : "match";
   }
@@ -135,6 +144,233 @@
     };
   }
 
+  // 考级词汇自定义配置：unitTo 为 0 表示到最后一个单元
+  function normalizeEnglishConfig(raw, unitCount = 0) {
+    const source = raw && typeof raw === "object" ? raw : {};
+    const mode = source.mode === "exam" ? "exam" : "default";
+    const list = source.list === "pet" ? "pet" : "ket";
+    const maxUnit = Number.isFinite(unitCount) && unitCount >= 1 ? Math.floor(unitCount) : 0;
+    const parseUnit = (value, fallback) => {
+      const num = Math.floor(Number(value));
+      return Number.isFinite(num) && num >= 1 ? num : fallback;
+    };
+    let unitFrom = parseUnit(source.unitFrom, 1);
+    let unitTo = Math.floor(Number(source.unitTo));
+    if (!Number.isFinite(unitTo) || unitTo < 0) unitTo = 0;
+    if (maxUnit > 0) {
+      unitFrom = Math.min(unitFrom, maxUnit);
+      if (unitTo !== 0) unitTo = Math.min(Math.max(unitTo, unitFrom), maxUnit);
+    } else if (unitTo !== 0 && unitTo < unitFrom) {
+      unitTo = unitFrom;
+    }
+    const review = source.review === undefined ? true : source.review === true;
+    return { mode, list, unitFrom, unitTo, review };
+  }
+
+  // 按固定大小切分单元，单元编号从 1 开始
+  function splitExamUnits(entries, unitSize = EXAM_UNIT_SIZE) {
+    const size = Math.max(1, Math.floor(Number(unitSize)) || EXAM_UNIT_SIZE);
+    const list = Array.isArray(entries) ? entries : [];
+    const units = [];
+    for (let index = 0; index < list.length; index += size) {
+      units.push(list.slice(index, index + size));
+    }
+    return units;
+  }
+
+  // 合并考级词表：选 PET 时先 KET 后 PET 新增词，单元编号连续
+  function mergeExamLevelTables(levels, listId = "ket") {
+    const tables = (Array.isArray(levels) ? levels : []).filter(
+      table => table && typeof table === "object" && Array.isArray(table.words)
+    );
+    const byId = new Map(tables.map(table => [String(table.id), table]));
+    const ordered = listId === "pet" ? ["ket", "pet"] : [listId];
+    const merged = [];
+    ordered.forEach(id => {
+      const table = byId.get(id);
+      if (!table) return;
+      table.words.forEach(entry => merged.push(entry));
+    });
+    return merged;
+  }
+
+  // 取出单元区间内的词表；unitTo 为 0 表示到最后一个单元
+  function getExamScope(levels, options = {}) {
+    const unitSize = Math.max(1, Math.floor(Number(options.unitSize)) || EXAM_UNIT_SIZE);
+    const merged = mergeExamLevelTables(levels, options.list).map(normalizeEnglishEntry).filter(Boolean);
+    const unitCount = Math.max(1, Math.ceil(merged.length / unitSize));
+    const config = normalizeEnglishConfig(options, unitCount);
+    const start = (config.unitFrom - 1) * unitSize;
+    const end = config.unitTo === 0 ? merged.length : config.unitTo * unitSize;
+    return {
+      list: config.list,
+      unitCount,
+      unitFrom: config.unitFrom,
+      unitTo: config.unitTo === 0 ? unitCount : config.unitTo,
+      entries: merged.slice(start, end),
+      allEntries: merged
+    };
+  }
+
+  // 词汇进度：s 阶段(0-5)、c/w 累计答对/答错、t 最近一次作答时间
+  function normalizeVocabProgress(raw) {
+    const source = raw && typeof raw === "object" ? raw : {};
+    const words = {};
+    const srcWords = source.words && typeof source.words === "object" ? source.words : {};
+    Object.keys(srcWords).forEach(key => {
+      const word = String(key).trim().toLowerCase();
+      if (!EXAM_WORD_PATTERN.test(word)) return;
+      const entry = srcWords[key] && typeof srcWords[key] === "object" ? srcWords[key] : {};
+      const stage = Math.max(0, Math.min(5, Math.floor(Number(entry.s) || 0)));
+      const correct = Math.max(0, Math.floor(Number(entry.c) || 0));
+      const wrong = Math.max(0, Math.floor(Number(entry.w) || 0));
+      const time = Number(entry.t);
+      words[word] = {
+        s: stage,
+        c: correct,
+        w: wrong,
+        t: Number.isFinite(time) && time > 0 ? Math.floor(time) : 0
+      };
+    });
+    return { version: 1, words };
+  }
+
+  // 计算某条记录的到期时间戳；未学（s=0）不算到期
+  function vocabWordDueAt(record) {
+    if (!record) return Infinity;
+    const intervalDays = VOCAB_STAGE_INTERVAL_DAYS[record.s];
+    if (typeof intervalDays !== "number") return Infinity;
+    const last = Number.isFinite(record.t) ? record.t : 0;
+    return last + intervalDays * DAY_MS;
+  }
+
+  // 记录一个词的作答结果：
+  // - promote：到期/新词，答对阶段 +1（最高 5），答错回到 1
+  // - fill：未到期填充词，答对不升阶，答错回到 1
+  // - record：仅记录出现过（如找相同词），不改变阶段
+  function applyVocabResult(progress, word, { correct = false, effect = "promote" } = {}, now = Date.now()) {
+    const base = normalizeVocabProgress(progress);
+    const key = String(word ?? "").trim().toLowerCase();
+    if (!EXAM_WORD_PATTERN.test(key)) return base;
+    const existing = base.words[key] || { s: 0, c: 0, w: 0, t: 0 };
+    let stage = existing.s;
+    if (effect !== "record") {
+      if (!correct) {
+        stage = 1;
+      } else if (effect === "promote" && stage < 5) {
+        stage += 1;
+      }
+    }
+    return {
+      version: 1,
+      words: {
+        ...base.words,
+        [key]: {
+          s: stage,
+          c: existing.c + (correct ? 1 : 0),
+          w: existing.w + (correct ? 0 : 1),
+          t: Number.isFinite(now) && now > 0 ? Math.floor(now) : existing.t
+        }
+      }
+    };
+  }
+
+  // 考级模式智能选词：优先到期复习词，再按单元顺序取新词（有上限），不足时用未到期词填充
+  // 返回带 role（due/new/fill）的词条数组；范围内有效词不足时允许重复铺满格子
+  function selectExamWords(scope, progress, options = {}) {
+    const {
+      count = 25,
+      review = true,
+      rng = Math.random,
+      now = Date.now(),
+      requireTranslation = false,
+      requireVisual = false
+    } = options;
+    const vocab = normalizeVocabProgress(progress);
+    const total = Math.max(1, Math.floor(Number(count)) || 1);
+
+    const seenWord = new Set();
+    const candidates = [];
+    (Array.isArray(scope) ? scope : []).forEach(raw => {
+      const entry = normalizeEnglishEntry(raw);
+      if (!entry || seenWord.has(entry.word)) return;
+      if (requireTranslation && !entry.zh) return;
+      if (requireVisual && !englishVisualKey(entry)) return;
+      seenWord.add(entry.word);
+      candidates.push(entry);
+    });
+
+    const recordOf = word => vocab.words[word];
+    const seenCount = entry => {
+      const record = recordOf(entry.word);
+      return record ? record.c + record.w : 0;
+    };
+
+    const due = [];
+    const fresh = [];
+    const learning = [];
+    candidates.forEach(entry => {
+      const record = recordOf(entry.word);
+      if (!record || record.s < 1) {
+        fresh.push(entry);
+      } else if (vocabWordDueAt(record) <= now) {
+        due.push(entry);
+      } else {
+        learning.push(entry);
+      }
+    });
+    // 到期词按最久未复习优先（最近作答时间最早）
+    due.sort((a, b) => (recordOf(a.word).t || 0) - (recordOf(b.word).t || 0));
+
+    const usedZh = new Set();
+    const usedVisual = new Set();
+    const taken = new Set();
+    const picked = [];
+    const take = (pool, limit) => {
+      let added = 0;
+      for (const entry of pool) {
+        if (picked.length >= total) break;
+        if (limit !== null && added >= limit) break;
+        if (taken.has(entry.word)) continue;
+        if (requireTranslation && usedZh.has(entry.zh)) continue;
+        const visualKey = englishVisualKey(entry);
+        if (requireVisual && usedVisual.has(visualKey)) continue;
+        taken.add(entry.word);
+        if (requireTranslation) usedZh.add(entry.zh);
+        if (requireVisual) usedVisual.add(visualKey);
+        picked.push(entry);
+        added += 1;
+      }
+    };
+
+    if (review) {
+      const newCap = Math.ceil(total * 0.4);
+      take(due, null);
+      take(fresh, newCap);
+      take(learning, null);
+      // 到期/复习词不足以铺满时放宽新词上限，避免用重复填充
+      if (picked.length < total) take(fresh, null);
+    } else {
+      // 关闭智能复习：按出现次数最少轮换（次数相同按单元顺序）
+      const rotation = candidates.slice().sort((a, b) => seenCount(a) - seenCount(b));
+      take(rotation, null);
+    }
+
+    // 范围内有效词不足一格数量时允许重复，保证格子数量完整
+    let repeatIndex = 0;
+    while (picked.length > 0 && picked.length < total) {
+      picked.push(picked[repeatIndex % picked.length]);
+      repeatIndex += 1;
+    }
+
+    return shuffle(picked, rng).map(entry => {
+      let role = "fill";
+      if (due.includes(entry)) role = "due";
+      else if (fresh.includes(entry)) role = "new";
+      return { ...entry, role };
+    });
+  }
+
   function normalizeTheme(saved) {
     const source = saved && typeof saved === "object" ? saved : {};
     if (THEMES.includes(source.theme)) return source.theme;
@@ -200,8 +436,8 @@
     } else {
       return null;
     }
-    if (!/^[a-z]{1,20}$/.test(word)) return null;
-    if (zh && !/^[㐀-鿿]{1,6}$/u.test(zh)) return null;
+    if (!EXAM_WORD_PATTERN.test(word)) return null;
+    if (zh && !/^(?=.*[㐀-鿿])[㐀-鿿A-Za-z0-9]{1,6}$/u.test(zh)) return null;
     if (icon && !isIconVisual(icon)) return null;
     if (svgKey && !/^[a-z0-9_-]{1,40}$/.test(svgKey)) return null;
     if (image && image.length > 200) return null;
@@ -232,7 +468,7 @@
     String(text || "").split(/[\n,，、;；]+/).forEach(chunk => {
       const entry = chunk.trim();
       if (!entry) return;
-      const match = entry.match(/^([a-z]{1,20})\s*(?:[=:：]\s*|\s+)?(.*)$/i);
+      const match = entry.match(/^([a-z][a-z'-]{0,19})\s*(?:[=:：]\s*|\s+)?(.*)$/i);
       if (!match) return;
       const word = match[1].toLowerCase();
       const rest = match[2].trim();
@@ -244,14 +480,14 @@
           const zhText = left.trim();
           const iconText = iconParts.join("|").trim();
           if (zhText) {
-            if (!/^[㐀-鿿]{1,6}$/u.test(zhText)) return;
+            if (!/^(?=.*[㐀-鿿])[㐀-鿿A-Za-z0-9]{1,6}$/u.test(zhText)) return;
             zh = zhText;
           }
           if (iconText) {
             if (!isIconVisual(iconText)) return;
             icon = iconText;
           }
-        } else if (/^[㐀-鿿]{1,6}$/u.test(rest)) {
+        } else if (/^(?=.*[㐀-鿿])[㐀-鿿A-Za-z0-9]{1,6}$/u.test(rest)) {
           zh = rest;
         } else if (isIconVisual(rest)) {
           icon = rest;
@@ -742,6 +978,7 @@
     letterCase = "upper",
     englishStyle = "match",
     entries = [],
+    pickedEntries = null,
     rng = Math.random
   } = {}) {
     const style = normalizeEnglishStyle(englishStyle);
@@ -750,8 +987,16 @@
       .map(normalizeEnglishEntry)
       .filter(Boolean);
     const applyCase = word => (letterCase === "upper" ? word.toUpperCase() : word.toLowerCase());
+    // 考级模式：调用方已按掌握度选好词，直接使用，不再随机抽样
+    const preset = Array.isArray(pickedEntries) && pickedEntries.length
+      ? pickedEntries.map(normalizeEnglishEntry).filter(Boolean)
+      : null;
 
     if (style === "match") {
+      if (preset) {
+        const sequence = preset.map(entry => applyCase(entry.word));
+        return { sequence, targetLabels: sequence.map(value => String(value)) };
+      }
       const sequence = generateSequence({
         mode: "english",
         size,
@@ -764,15 +1009,20 @@
     }
 
     if (style === "img2en") {
-      const seenVisual = new Set();
-      const visualPool = [];
-      normalized.forEach(entry => {
-        const key = englishVisualKey(entry);
-        if (!key || seenVisual.has(key)) return;
-        seenVisual.add(key);
-        visualPool.push(entry);
-      });
-      const picked = randomSample(visualPool, total, rng);
+      let visualPool;
+      if (preset) {
+        visualPool = preset.filter(entry => englishVisualKey(entry));
+      } else {
+        visualPool = [];
+        const seenVisual = new Set();
+        normalized.forEach(entry => {
+          const key = englishVisualKey(entry);
+          if (!key || seenVisual.has(key)) return;
+          seenVisual.add(key);
+          visualPool.push(entry);
+        });
+      }
+      const picked = preset ? visualPool : randomSample(visualPool, total, rng);
       const showHint = difficulty === "easy";
       const targetItems = picked.map(entry => ({
         type: "image",
@@ -788,14 +1038,20 @@
       };
     }
 
-    const seenZh = new Set();
-    const translated = [];
-    normalized.forEach(entry => {
-      if (!entry.zh || seenZh.has(entry.zh)) return;
-      seenZh.add(entry.zh);
-      translated.push(entry);
-    });
-    const picked = randomSample(translated, total, rng);
+    let translated;
+    if (preset) {
+      // 考级选词已保证释义唯一；重复仅出现在范围过小补齐时
+      translated = preset.filter(entry => entry.zh);
+    } else {
+      translated = [];
+      const seenZh = new Set();
+      normalized.forEach(entry => {
+        if (!entry.zh || seenZh.has(entry.zh)) return;
+        seenZh.add(entry.zh);
+        translated.push(entry);
+      });
+    }
+    const picked = preset ? translated : randomSample(translated, total, rng);
 
     if (style === "en2zh") {
       return {
@@ -887,10 +1143,24 @@
     return "★".repeat(score) + "☆".repeat(3 - score);
   }
 
-  function scoreKeyFor({ mode, size, timerMode, difficulty, countdownSeconds, mathConfig, englishStyle, chineseStyle }) {
-    const bucket = mode === "math" && mathConfig && mathConfig.mode === "custom"
+  function scoreKeyFor({
+    mode,
+    size,
+    timerMode,
+    difficulty,
+    countdownSeconds,
+    mathConfig,
+    englishStyle,
+    chineseStyle,
+    englishConfig
+  }) {
+    let bucket = mode === "math" && mathConfig && mathConfig.mode === "custom"
       ? "custom"
       : difficulty;
+    // 考级词汇模式成绩独立分桶：难度段替换为 词表_难度
+    if (mode === "english" && englishConfig && englishConfig.mode === "exam") {
+      bucket = `${englishConfig.list === "pet" ? "pet" : "ket"}_${difficulty}`;
+    }
     const englishStyleValue = normalizeEnglishStyle(englishStyle);
     const chineseStyleValue = normalizeChineseStyle(chineseStyle);
     let modePart = mode;
@@ -905,6 +1175,311 @@
     return `${modePart}_${size}_${timerMode}_${bucket}`;
   }
 
+  const GROWTH_LEVELS = [
+    { level: 1, title: "专注萌芽", icon: "🌱", minPoints: 0 },
+    { level: 2, title: "观察新星", icon: "⭐", minPoints: 60 },
+    { level: 3, title: "速视小将", icon: "⚡", minPoints: 160 },
+    { level: 4, title: "闪电解谜手", icon: "🧩", minPoints: 320 },
+    { level: 5, title: "节奏大师", icon: "🎵", minPoints: 550 },
+    { level: 6, title: "专注达人", icon: "🎯", minPoints: 850 },
+    { level: 7, title: "星际领航员", icon: "🚀", minPoints: 1250 },
+    { level: 8, title: "舒尔特大师", icon: "🏆", minPoints: 1750 },
+    { level: 9, title: "传奇守护者", icon: "👑", minPoints: 2350 }
+  ];
+
+  const GROWTH_EXTRA_LEVEL_STEP = 600;
+  const VALID_GROWTH_MODES = ["number", "math", "english", "chinese"];
+
+  const GROWTH_BADGES = [
+    { id: "first_win", name: "初次启程", icon: "🚩", desc: "完成第 1 局练习" },
+    { id: "zero_error", name: "零失误小能手", icon: "💎", desc: "单局 0 错误通关" },
+    { id: "ten_three_stars", name: "三星达人", icon: "🌟", desc: "累计获得 10 次三星" },
+    { id: "full_combo", name: "全连大师", icon: "🔥", desc: "4×4 或 5×5 全连 0 错误通关" },
+    { id: "all_modes", name: "全能探索家", icon: "🧭", desc: "数字、数学、英文、汉字各通关 1 次" },
+    { id: "grid_5x5", name: "大网格挑战者", icon: "🏔️", desc: "通关 5×5 网格" },
+    { id: "streak_3", name: "三日坚持", icon: "📅", desc: "连续 3 天完成练习" },
+    { id: "streak_7", name: "七日之星", icon: "🏅", desc: "连续 7 天完成练习" },
+    { id: "ket_mastery_half", name: "KET 入门", icon: "🎓", desc: "KET 词表掌握率达到 50%" },
+    { id: "ket_mastery_full", name: "KET 词汇达人", icon: "🏅", desc: "KET 词表掌握率达到 90%" },
+    { id: "pet_mastery_full", name: "PET 词汇达人", icon: "🏆", desc: "KET+PET 合并词表掌握率达到 90%" }
+  ];
+
+  function formatLocalDateKey(input = new Date()) {
+    if (typeof input === "string" && /^\d{4}-\d{2}-\d{2}$/.test(input)) {
+      return input;
+    }
+    const date = input instanceof Date ? input : new Date(input);
+    if (Number.isNaN(date.getTime())) {
+      return formatLocalDateKey(new Date());
+    }
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, "0");
+    const day = String(date.getDate()).padStart(2, "0");
+    return `${year}-${month}-${day}`;
+  }
+
+  function parseDateKeyToUtcMs(key) {
+    if (typeof key !== "string") return null;
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(key);
+    if (!match) return null;
+    const year = Number(match[1]);
+    const month = Number(match[2]);
+    const day = Number(match[3]);
+    const ms = Date.UTC(year, month - 1, day);
+    const check = new Date(ms);
+    if (
+      check.getUTCFullYear() !== year
+      || check.getUTCMonth() + 1 !== month
+      || check.getUTCDate() !== day
+    ) {
+      return null;
+    }
+    return ms;
+  }
+
+  function dayDiffBetweenDateKeys(prevKey, nextKey) {
+    const prevMs = parseDateKeyToUtcMs(prevKey);
+    const nextMs = parseDateKeyToUtcMs(nextKey);
+    if (prevMs === null || nextMs === null) return null;
+    return Math.round((nextMs - prevMs) / 86400000);
+  }
+
+  function normalizeGrowthProfile(raw) {
+    const src = raw && typeof raw === "object" ? raw : {};
+    const validBadgeIds = new Set(GROWTH_BADGES.map(badge => badge.id));
+    const toNonNegativeInt = (value) => {
+      const num = Number(value);
+      return Number.isFinite(num) && num > 0 ? Math.floor(num) : 0;
+    };
+    const modesPlayed = Array.isArray(src.modesPlayed)
+      ? Array.from(new Set(src.modesPlayed.filter(mode => VALID_GROWTH_MODES.includes(mode))))
+      : [];
+    const badges = Array.isArray(src.badges)
+      ? Array.from(new Set(src.badges.filter(id => validBadgeIds.has(id))))
+      : [];
+    const lastPlayDate = parseDateKeyToUtcMs(src.lastPlayDate) !== null ? src.lastPlayDate : null;
+    return {
+      version: 1,
+      totalPoints: toNonNegativeInt(src.totalPoints),
+      totalStars: toNonNegativeInt(src.totalStars),
+      totalRounds: toNonNegativeInt(src.totalRounds),
+      completedRounds: toNonNegativeInt(src.completedRounds),
+      perfectRounds: toNonNegativeInt(src.perfectRounds),
+      threeStarRounds: toNonNegativeInt(src.threeStarRounds),
+      modesPlayed,
+      streakDays: lastPlayDate ? toNonNegativeInt(src.streakDays) : 0,
+      lastPlayDate,
+      badges
+    };
+  }
+
+  function calculateRoundPoints({
+    size = 4,
+    stars = 0,
+    errors = 0,
+    timeout = false,
+    isNewBest = false,
+    isDailyFirst = false,
+    newMastered = 0
+  } = {}) {
+    const items = [];
+    if (timeout) {
+      items.push({ key: "encourage", label: "坚持鼓励", points: 5 });
+      return { total: 5, items };
+    }
+    const safeSize = Number(size) || 4;
+    const basePoints = safeSize <= 3 ? 10 : safeSize === 4 ? 20 : 35;
+    items.push({ key: "base", label: "完成", points: basePoints });
+
+    const safeStars = Math.max(0, Math.min(3, Math.floor(Number(stars) || 0)));
+    const starPoints = safeStars === 3 ? 20 : safeStars === 2 ? 12 : safeStars === 1 ? 5 : 0;
+    if (starPoints > 0) {
+      items.push({ key: "stars", label: `${safeStars} 星`, points: starPoints });
+    }
+    if (Number(errors) === 0) {
+      items.push({ key: "perfect", label: "零失误", points: 10 });
+    }
+    if (isNewBest) {
+      items.push({ key: "record", label: "新纪录", points: 15 });
+    }
+    if (isDailyFirst) {
+      items.push({ key: "daily", label: "每日首局", points: 15 });
+    }
+    const masteredCount = Math.max(0, Math.floor(Number(newMastered) || 0));
+    if (masteredCount > 0) {
+      items.push({ key: "mastered", label: `新掌握 ×${masteredCount}`, points: masteredCount * 3 });
+    }
+    const total = items.reduce((sum, item) => sum + item.points, 0);
+    return { total, items };
+  }
+
+  function getLevelInfo(totalPoints = 0) {
+    const safePoints = Number.isFinite(Number(totalPoints)) && Number(totalPoints) > 0
+      ? Math.floor(Number(totalPoints))
+      : 0;
+    const lastDefined = GROWTH_LEVELS[GROWTH_LEVELS.length - 1];
+    if (safePoints >= lastDefined.minPoints) {
+      const extraLevels = Math.floor((safePoints - lastDefined.minPoints) / GROWTH_EXTRA_LEVEL_STEP);
+      const currentLevelMin = lastDefined.minPoints + extraLevels * GROWTH_EXTRA_LEVEL_STEP;
+      const nextLevelMin = currentLevelMin + GROWTH_EXTRA_LEVEL_STEP;
+      const pointsIntoLevel = safePoints - currentLevelMin;
+      return {
+        level: lastDefined.level + extraLevels,
+        title: lastDefined.title,
+        icon: lastDefined.icon,
+        totalPoints: safePoints,
+        currentLevelMin,
+        nextLevelMin,
+        pointsIntoLevel,
+        pointsForNextLevel: GROWTH_EXTRA_LEVEL_STEP,
+        pointsToNext: nextLevelMin - safePoints,
+        progress: pointsIntoLevel / GROWTH_EXTRA_LEVEL_STEP
+      };
+    }
+
+    let current = GROWTH_LEVELS[0];
+    let next = GROWTH_LEVELS[1];
+    for (let index = 0; index < GROWTH_LEVELS.length - 1; index++) {
+      if (safePoints >= GROWTH_LEVELS[index].minPoints && safePoints < GROWTH_LEVELS[index + 1].minPoints) {
+        current = GROWTH_LEVELS[index];
+        next = GROWTH_LEVELS[index + 1];
+        break;
+      }
+    }
+    const span = next.minPoints - current.minPoints;
+    const pointsIntoLevel = safePoints - current.minPoints;
+    return {
+      level: current.level,
+      title: current.title,
+      icon: current.icon,
+      totalPoints: safePoints,
+      currentLevelMin: current.minPoints,
+      nextLevelMin: next.minPoints,
+      pointsIntoLevel,
+      pointsForNextLevel: span,
+      pointsToNext: next.minPoints - safePoints,
+      progress: span > 0 ? pointsIntoLevel / span : 1
+    };
+  }
+
+  function updateStreak(profile, todayKey = formatLocalDateKey()) {
+    const normalized = normalizeGrowthProfile(profile);
+    const safeToday = formatLocalDateKey(todayKey);
+    if (!normalized.lastPlayDate) {
+      return { streakDays: 1, lastPlayDate: safeToday, isDailyFirst: true };
+    }
+    const diff = dayDiffBetweenDateKeys(normalized.lastPlayDate, safeToday);
+    if (diff === 0) {
+      return {
+        streakDays: Math.max(1, normalized.streakDays),
+        lastPlayDate: safeToday,
+        isDailyFirst: false
+      };
+    }
+    if (diff === 1) {
+      return {
+        streakDays: Math.max(1, normalized.streakDays) + 1,
+        lastPlayDate: safeToday,
+        isDailyFirst: true
+      };
+    }
+    if (diff !== null && diff > 1) {
+      return { streakDays: 1, lastPlayDate: safeToday, isDailyFirst: true };
+    }
+    return {
+      streakDays: normalized.streakDays,
+      lastPlayDate: normalized.lastPlayDate,
+      isDailyFirst: false
+    };
+  }
+
+  function applyRoundToGrowthProfile(profile, round = {}, todayKey = formatLocalDateKey()) {
+    const base = normalizeGrowthProfile(profile);
+    const timeout = Boolean(round.timeout);
+    const size = Number(round.size) || 4;
+    const errors = Math.max(0, Math.floor(Number(round.errors) || 0));
+    const stars = timeout ? 0 : Math.max(0, Math.min(3, Math.floor(Number(round.stars) || 0)));
+    const isNewBest = !timeout && Boolean(round.isNewBest);
+    const maxCombo = Math.max(0, Math.floor(Number(round.maxCombo) || 0));
+    const mode = round.mode;
+
+    const levelBefore = getLevelInfo(base.totalPoints);
+    const streakUpdate = timeout
+      ? { streakDays: base.streakDays, lastPlayDate: base.lastPlayDate, isDailyFirst: false }
+      : updateStreak(base, todayKey);
+
+    const reward = calculateRoundPoints({
+      size,
+      stars,
+      errors,
+      timeout,
+      isNewBest,
+      isDailyFirst: streakUpdate.isDailyFirst,
+      newMastered: round.newMastered
+    });
+
+    const modesPlayed = base.modesPlayed.slice();
+    if (!timeout && VALID_GROWTH_MODES.includes(mode) && !modesPlayed.includes(mode)) {
+      modesPlayed.push(mode);
+    }
+
+    const nextProfile = {
+      version: 1,
+      totalPoints: base.totalPoints + reward.total,
+      totalStars: base.totalStars + stars,
+      totalRounds: base.totalRounds + 1,
+      completedRounds: base.completedRounds + (timeout ? 0 : 1),
+      perfectRounds: base.perfectRounds + (!timeout && errors === 0 ? 1 : 0),
+      threeStarRounds: base.threeStarRounds + (!timeout && stars >= 3 ? 1 : 0),
+      modesPlayed,
+      streakDays: streakUpdate.streakDays,
+      lastPlayDate: streakUpdate.lastPlayDate,
+      badges: base.badges.slice()
+    };
+
+    const existingBadges = new Set(nextProfile.badges);
+    const unlockedNow = [];
+    // 考级词汇掌握率（0-1），由调用方按词表与词汇进度计算
+    const examMastery = round.examMasteryRates && typeof round.examMasteryRates === "object"
+      ? round.examMasteryRates
+      : {};
+    const masteryRate = key => {
+      const num = Number(examMastery[key]);
+      return Number.isFinite(num) && num > 0 ? num : 0;
+    };
+    const conditions = {
+      first_win: nextProfile.completedRounds >= 1,
+      zero_error: nextProfile.perfectRounds >= 1,
+      ten_three_stars: nextProfile.threeStarRounds >= 10,
+      full_combo: !timeout && errors === 0 && size >= 4 && maxCombo >= size * size,
+      all_modes: VALID_GROWTH_MODES.every(item => nextProfile.modesPlayed.includes(item)),
+      grid_5x5: !timeout && size >= 5,
+      streak_3: nextProfile.streakDays >= 3,
+      streak_7: nextProfile.streakDays >= 7,
+      ket_mastery_half: masteryRate("ket") >= 0.5,
+      ket_mastery_full: masteryRate("ket") >= 0.9,
+      pet_mastery_full: masteryRate("pet") >= 0.9
+    };
+
+    GROWTH_BADGES.forEach(badge => {
+      if (!existingBadges.has(badge.id) && conditions[badge.id]) {
+        nextProfile.badges.push(badge.id);
+        existingBadges.add(badge.id);
+        unlockedNow.push(badge);
+      }
+    });
+
+    const levelAfter = getLevelInfo(nextProfile.totalPoints);
+    return {
+      profile: nextProfile,
+      reward,
+      levelBefore,
+      levelAfter,
+      leveledUp: levelAfter.level > levelBefore.level,
+      newBadges: unlockedNow
+    };
+  }
+
   const api = {
     ERROR_PENALTY_SECONDS,
     DIFFICULTY_LABEL,
@@ -915,9 +1490,23 @@
     MATH_PRESETS,
     ENGLISH_STYLES,
     CHINESE_STYLES,
+    EXAM_UNIT_SIZE,
+    EXAM_WORD_PATTERN,
+    EXAM_LIST_IDS,
+    VOCAB_STAGE_INTERVAL_DAYS,
+    GROWTH_LEVELS,
+    GROWTH_BADGES,
     clampCountdownSeconds,
     normalizeTheme,
     normalizeMathConfig,
+    normalizeEnglishConfig,
+    splitExamUnits,
+    mergeExamLevelTables,
+    getExamScope,
+    normalizeVocabProgress,
+    applyVocabResult,
+    vocabWordDueAt,
+    selectExamWords,
     normalizeEnglishStyle,
     normalizeChineseStyle,
     englishVisualKey,
@@ -940,7 +1529,13 @@
     formatTime,
     elapsedMilliseconds,
     calculateStars,
-    scoreKeyFor
+    scoreKeyFor,
+    formatLocalDateKey,
+    normalizeGrowthProfile,
+    calculateRoundPoints,
+    getLevelInfo,
+    updateStreak,
+    applyRoundToGrowthProfile
   };
 
   if (typeof module !== "undefined" && module.exports) {

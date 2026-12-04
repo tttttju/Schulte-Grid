@@ -1,11 +1,17 @@
 const {
   ERROR_PENALTY_SECONDS,
   DIFFICULTY_LABEL,
+  EXAM_UNIT_SIZE,
   clampCountdownSeconds,
   normalizeTheme,
   normalizeMathConfig,
+  normalizeEnglishConfig,
   normalizeEnglishStyle,
   normalizeChineseStyle,
+  getExamScope,
+  selectExamWords,
+  normalizeVocabProgress,
+  applyVocabResult,
   MATH_PRESETS,
   mergeEnglishEntries,
   mergeChineseEntries,
@@ -20,7 +26,11 @@ const {
   formatTime,
   elapsedMilliseconds: calcElapsedMilliseconds,
   calculateStars: calcStars,
-  scoreKeyFor: buildScoreKey
+  scoreKeyFor: buildScoreKey,
+  GROWTH_BADGES,
+  normalizeGrowthProfile,
+  getLevelInfo,
+  applyRoundToGrowthProfile
 } = window.SchulteCore;
 
 const state = {
@@ -30,6 +40,7 @@ const state = {
   countdownSeconds: 60,
   difficulty: "normal",
   mathConfig: normalizeMathConfig(),
+  englishConfig: normalizeEnglishConfig(),
   englishStyle: "match",
   chineseStyle: "match",
   case: "upper",
@@ -41,9 +52,13 @@ const state = {
   sequence: [],
   targetLabels: [],
   targetItems: [],
+  examWords: [],
+  examRoles: [],
+  targetErrorSet: new Set(),
   currentIndex: 0,
   errors: 0,
   combo: 0,
+  maxCombo: 0,
   timer: null,
   startTime: null,
   pausedTotalMs: 0,
@@ -78,6 +93,35 @@ const newRecordBadge = document.getElementById("newRecordBadge");
 const comboBadge = document.getElementById("comboBadge");
 const progressFill = document.getElementById("progressFill");
 
+const growthBanner = document.getElementById("growthBanner");
+const growthIcon = document.getElementById("growthIcon");
+const growthLevel = document.getElementById("growthLevel");
+const growthTitle = document.getElementById("growthTitle");
+const growthXpText = document.getElementById("growthXpText");
+const growthXpFill = document.getElementById("growthXpFill");
+const growthStreakPill = document.getElementById("growthStreakPill");
+const growthBadgePill = document.getElementById("growthBadgePill");
+
+const resultLevelUp = document.getElementById("resultLevelUp");
+const resultPointsTotal = document.getElementById("resultPointsTotal");
+const resultLevelLabel = document.getElementById("resultLevelLabel");
+const resultPointsBreakdown = document.getElementById("resultPointsBreakdown");
+const resultXpFill = document.getElementById("resultXpFill");
+const resultXpText = document.getElementById("resultXpText");
+const resultNewBadges = document.getElementById("resultNewBadges");
+
+const growthModal = document.getElementById("growthModal");
+const growthModalIcon = document.getElementById("growthModalIcon");
+const growthModalLevel = document.getElementById("growthModalLevel");
+const growthModalXpText = document.getElementById("growthModalXpText");
+const growthModalXpFill = document.getElementById("growthModalXpFill");
+const growthStatRounds = document.getElementById("growthStatRounds");
+const growthStatStars = document.getElementById("growthStatStars");
+const growthStatPerfect = document.getElementById("growthStatPerfect");
+const growthStatStreak = document.getElementById("growthStatStreak");
+const growthBadgeCount = document.getElementById("growthBadgeCount");
+const growthBadgeGrid = document.getElementById("growthBadgeGrid");
+
 const countdownConfig = document.getElementById("countdownConfig");
 const countdownSeconds = document.getElementById("countdownSeconds");
 
@@ -100,6 +144,8 @@ function fx() {
 
 const scoresKey = "schulte_scores";
 const settingsKey = "schulte_settings";
+const profileKey = "schulte_profile";
+const vocabKey = "schulte_vocab";
 
 function readStore(key, fallback) {
   try {
@@ -116,6 +162,14 @@ function writeStore(key, value) {
   } catch (error) {
     // 隐私模式或存储空间不足时忽略，不影响游戏进行
   }
+}
+
+function loadVocab() {
+  return normalizeVocabProgress(readStore(vocabKey, null));
+}
+
+function saveVocab(progress) {
+  writeStore(vocabKey, progress);
 }
 
 function getEnglishPool() {
@@ -143,6 +197,173 @@ function getChineseEntries(requirePinyin = false) {
 
 function getChinesePool() {
   return getChineseEntries(false).map(entry => entry.text);
+}
+
+// ---------- 考级词汇（KET / PET） ----------
+
+function getEnglishLevels() {
+  return Array.isArray(window.SCHULTE_ENGLISH_LEVELS) ? window.SCHULTE_ENGLISH_LEVELS : [];
+}
+
+function getExamUnitCount(config) {
+  return getExamScope(getEnglishLevels(), {
+    list: config && config.list === "pet" ? "pet" : "ket",
+    unitSize: EXAM_UNIT_SIZE
+  }).unitCount;
+}
+
+// 合并所选词表单元区间与家长自定义词条：按 word 合并，释义/图像覆盖内置值
+function buildExamEntries(config) {
+  const scope = getExamScope(getEnglishLevels(), {
+    list: config.list,
+    unitFrom: config.unitFrom,
+    unitTo: config.unitTo,
+    unitSize: EXAM_UNIT_SIZE
+  });
+  const byWord = new Map();
+  scope.entries.forEach(entry => byWord.set(entry.word, entry));
+  getCustomEnglishEntries().forEach(custom => {
+    const existing = byWord.get(custom.word);
+    if (existing) {
+      const merged = { ...existing };
+      if (custom.zh) merged.zh = custom.zh;
+      if (custom.icon) {
+        delete merged.svgKey;
+        delete merged.image;
+        merged.icon = custom.icon;
+      }
+      byWord.set(custom.word, merged);
+    } else {
+      // 不在考级词表中的自定义词追加在所选范围末尾
+      byWord.set(custom.word, custom);
+    }
+  });
+  return { scope, entries: [...byWord.values()] };
+}
+
+// 按玩法过滤有效词条；看图找词不足一格时先用其他单元有图像的词补齐，再用内置词补齐
+function buildExamPool(style, entries, scope) {
+  if (style === "img2en") {
+    const pool = [];
+    const seenWord = new Set();
+    const addWithIcon = entry => {
+      if (entry.icon && !seenWord.has(entry.word)) {
+        seenWord.add(entry.word);
+        pool.push(entry);
+      }
+    };
+    entries.forEach(addWithIcon);
+    if (pool.length >= state.size * state.size) return pool;
+    const rangeWords = new Set(scope.entries.map(entry => entry.word));
+    getExamScope(getEnglishLevels(), {
+      list: state.englishConfig.list,
+      unitFrom: 1,
+      unitTo: 0,
+      unitSize: EXAM_UNIT_SIZE
+    }).entries.forEach(addWithIcon);
+    getEnglishEntries({ requireVisual: true }).forEach(addWithIcon);
+    return pool;
+  }
+  if (style === "en2zh" || style === "zh2en") {
+    return entries.filter(entry => entry.zh);
+  }
+  return entries;
+}
+
+function examRoundActive() {
+  return state.mode === "english"
+    && state.englishConfig.mode === "exam"
+    && state.examWords.length > 0;
+}
+
+function generateExamRound() {
+  const count = state.size * state.size;
+  const { scope, entries } = buildExamEntries(state.englishConfig);
+  const pool = buildExamPool(state.englishStyle, entries, scope);
+  const picks = selectExamWords(pool, loadVocab(), {
+    count,
+    // 找相同词按单元顺序轮换，不计掌握度
+    review: state.englishStyle === "match" ? false : state.englishConfig.review,
+    rng: Math.random,
+    now: Date.now(),
+    requireTranslation: state.englishStyle === "en2zh" || state.englishStyle === "zh2en",
+    requireVisual: state.englishStyle === "img2en"
+  });
+  state.examWords = picks.map(pick => pick.word);
+  state.examRoles = picks.map(pick => pick.role);
+  return buildEnglishRound({
+    size: state.size,
+    difficulty: state.difficulty,
+    letterCase: state.case,
+    englishStyle: state.englishStyle,
+    entries: [],
+    pickedEntries: picks
+  });
+}
+
+// 结算一局词汇：按目标逐词记录对错并更新掌握阶段
+function recordRoundVocab() {
+  if (!examRoundActive() || state.currentIndex <= 0) return null;
+  const style = state.englishStyle;
+  const words = state.examWords;
+  const roles = state.examRoles;
+  const completed = Math.min(state.currentIndex, words.length);
+  const now = Date.now();
+
+  const stats = { newCount: 0, dueCount: 0, mastered: 0 };
+  const counted = new Set();
+  for (let index = 0; index < words.length; index++) {
+    if (counted.has(words[index])) continue;
+    counted.add(words[index]);
+    if (roles[index] === "new") stats.newCount += 1;
+    else if (roles[index] === "due") stats.dueCount += 1;
+  }
+
+  let progress = loadVocab();
+  const touched = new Set();
+  for (let index = 0; index < completed; index++) {
+    const word = words[index];
+    if (touched.has(word)) continue;
+    touched.add(word);
+    let hadError = false;
+    for (let check = 0; check < completed; check++) {
+      if (words[check] === word && state.targetErrorSet.has(check)) {
+        hadError = true;
+        break;
+      }
+    }
+    const effect = style === "match" ? "record" : roles[index] === "fill" ? "fill" : "promote";
+    const recordBefore = progress.words[word];
+    const stageBefore = recordBefore ? recordBefore.s : 0;
+    progress = applyVocabResult(progress, word, { correct: !hadError, effect }, now);
+    const stageAfter = progress.words[word].s;
+    if (style !== "match" && stageBefore < 5 && stageAfter === 5) {
+      stats.mastered += 1;
+    }
+  }
+  saveVocab(progress);
+  return stats;
+}
+
+// 当前词汇表掌握率（0-1），用于徽章判定
+function computeExamMasteryRates() {
+  const progress = loadVocab();
+  const rate = words => {
+    if (!words.length) return 0;
+    const mastered = words.filter(entry => {
+      const record = progress.words[entry.word];
+      return record && record.s >= 5;
+    }).length;
+    return mastered / words.length;
+  };
+  const tables = new Map(getEnglishLevels().map(table => [table.id, table]));
+  const ketWords = tables.get("ket") ? tables.get("ket").words : [];
+  const petWords = tables.get("pet") ? tables.get("pet").words : [];
+  return { ket: rate(ketWords), pet: rate([...ketWords, ...petWords]) };
+}
+
+function examListLabel() {
+  return state.englishConfig.list === "pet" ? "PET" : "KET";
 }
 
 function updateCustomWordStatus() {
@@ -230,7 +451,152 @@ function applyEnglishStyleToUI() {
   const buttons = document.querySelectorAll(".segmented-btn[data-english-style]");
   const active = [...buttons].find(button => button.dataset.englishStyle === state.englishStyle);
   if (active) setActive(buttons, active);
+  updateExamSummary();
   requestAnimationFrame(updateAllSegmentIndicators);
+}
+
+let examStatusTimer = null;
+
+function showExamStatus(message, warning = false) {
+  const status = document.getElementById("examConfigStatus");
+  if (!status) return;
+  clearTimeout(examStatusTimer);
+  status.textContent = message;
+  status.classList.toggle("is-warning", warning);
+  if (message) {
+    examStatusTimer = setTimeout(() => {
+      status.textContent = "";
+      status.classList.remove("is-warning");
+    }, 2400);
+  }
+}
+
+function applyEnglishConfigToUI() {
+  const modeButtons = document.querySelectorAll(".segmented-btn[data-english-config-mode]");
+  const activeMode = [...modeButtons].find(button =>
+    button.dataset.englishConfigMode === state.englishConfig.mode
+  );
+  if (activeMode) setActive(modeButtons, activeMode);
+
+  const panel = document.getElementById("englishExamPanel");
+  panel.classList.toggle("is-hidden", state.englishConfig.mode !== "exam");
+
+  document.querySelectorAll(".chip-btn[data-exam-list]").forEach(button => {
+    const active = button.dataset.examList === state.englishConfig.list;
+    button.classList.toggle("is-active", active);
+    button.setAttribute("aria-pressed", String(active));
+  });
+
+  updateExamUnitSelects();
+  document.getElementById("examReview").checked = state.englishConfig.review;
+  renderExamProgress();
+  renderExamPreview();
+}
+
+function updateExamUnitSelects() {
+  const unitCount = getExamUnitCount(state.englishConfig);
+  const fromSelect = document.getElementById("examUnitFrom");
+  const toSelect = document.getElementById("examUnitTo");
+  [fromSelect, toSelect].forEach((select, index) => {
+    select.innerHTML = "";
+    if (index === 1) {
+      const all = document.createElement("option");
+      all.value = "0";
+      all.textContent = "全部";
+      select.appendChild(all);
+    }
+    for (let unit = 1; unit <= unitCount; unit++) {
+      const option = document.createElement("option");
+      option.value = String(unit);
+      option.textContent = `第 ${unit} 单元`;
+      select.appendChild(option);
+    }
+    select.value = index === 0
+      ? String(state.englishConfig.unitFrom)
+      : String(state.englishConfig.unitTo);
+  });
+}
+
+function renderExamProgress() {
+  const newSeg = document.getElementById("examProgressNew");
+  const learningSeg = document.getElementById("examProgressLearning");
+  const masteredSeg = document.getElementById("examProgressMastered");
+  if (!newSeg) return;
+  const { entries } = buildExamEntries(state.englishConfig);
+  const progress = loadVocab();
+  let fresh = 0;
+  let learning = 0;
+  let mastered = 0;
+  entries.forEach(entry => {
+    const record = progress.words[entry.word];
+    const stage = record ? record.s : 0;
+    if (stage >= 5) mastered += 1;
+    else if (stage >= 1) learning += 1;
+    else fresh += 1;
+  });
+  const total = entries.length;
+  const pct = value => (total ? `${Math.round((value / total) * 100)}%` : "0%");
+  newSeg.style.width = pct(fresh);
+  learningSeg.style.width = pct(learning);
+  masteredSeg.style.width = pct(mastered);
+  document.getElementById("examProgressText").textContent =
+    `已掌握 ${mastered} / ${total}（${total ? Math.round((mastered / total) * 100) : 0}%）`;
+  document.getElementById("examProgressLegend").textContent =
+    `未学 ${fresh} · 学习中 ${learning} · 已掌握 ${mastered}`;
+}
+
+function buildExamPicks(count) {
+  const { scope, entries } = buildExamEntries(state.englishConfig);
+  const pool = buildExamPool(state.englishStyle, entries, scope);
+  return selectExamWords(pool, loadVocab(), {
+    count,
+    review: state.englishStyle === "match" ? false : state.englishConfig.review,
+    rng: Math.random,
+    now: Date.now(),
+    requireTranslation: state.englishStyle === "en2zh" || state.englishStyle === "zh2en",
+    requireVisual: state.englishStyle === "img2en"
+  });
+}
+
+function renderExamPreview() {
+  const preview = document.getElementById("examPreview");
+  if (!preview) return;
+  preview.innerHTML = "";
+  if (state.englishConfig.mode !== "exam") return;
+  const picks = buildExamPicks(3);
+  picks.forEach(pick => {
+    const item = document.createElement("div");
+    item.className = "math-preview-item";
+    item.textContent = `${pick.word} — ${pick.zh || "（无释义）"}`;
+    preview.appendChild(item);
+  });
+  const uniqueCount = new Set(picks.map(pick => pick.word)).size;
+  if (uniqueCount < 3) {
+    showExamStatus("当前范围有效词较少，局内可能出现重复词条，建议扩大单元区间");
+  }
+}
+
+// 首页英文玩法下方的考级范围摘要
+function updateExamSummary() {
+  const element = document.getElementById("examSummary");
+  if (!element) return;
+  const show = state.mode === "english" && state.englishConfig.mode === "exam";
+  element.classList.toggle("is-hidden", !show);
+  if (!show) return;
+  const config = state.englishConfig;
+  const unitCount = getExamUnitCount(config);
+  const unitTo = config.unitTo === 0 ? unitCount : config.unitTo;
+  const unitText = config.unitFrom === unitTo
+    ? `第 ${config.unitFrom} 单元`
+    : `第 ${config.unitFrom}–${unitTo} 单元`;
+  const { entries } = buildExamEntries(config);
+  const progress = loadVocab();
+  const mastered = entries.filter(entry => {
+    const record = progress.words[entry.word];
+    return record && record.s >= 5;
+  }).length;
+  const percent = entries.length ? Math.round((mastered / entries.length) * 100) : 0;
+  element.textContent = `${examListLabel()} · ${unitText} · 已掌握 ${percent}%`;
 }
 
 function applyChineseStyleToUI() {
@@ -248,6 +614,10 @@ function loadSettings() {
   state.soundOn = saved.soundOn ?? true;
   state.difficulty = saved.difficulty ?? "normal";
   state.mathConfig = normalizeMathConfig(saved.mathConfig);
+  const savedEnglishConfig = saved.englishConfig && typeof saved.englishConfig === "object"
+    ? saved.englishConfig
+    : {};
+  state.englishConfig = normalizeEnglishConfig(savedEnglishConfig, getExamUnitCount(savedEnglishConfig));
   state.englishStyle = normalizeEnglishStyle(saved.englishStyle);
   state.chineseStyle = normalizeChineseStyle(saved.chineseStyle);
   state.case = saved.case ?? "upper";
@@ -285,9 +655,11 @@ function applySettingsToUI() {
 
   applyTheme();
   applyMathConfigToUI();
+  applyEnglishConfigToUI();
   applyEnglishStyleToUI();
   applyChineseStyleToUI();
   updateCustomWordStatus();
+  updateExamSummary();
 }
 
 function saveSettings() {
@@ -300,6 +672,7 @@ function saveSettings() {
     fxOn: state.fxOn,
     countdownSeconds: state.countdownSeconds,
     mathConfig: state.mathConfig,
+    englishConfig: state.englishConfig,
     englishStyle: state.englishStyle,
     chineseStyle: state.chineseStyle,
     customEnglish: state.customEnglish,
@@ -395,6 +768,11 @@ function buildTargetLabels(sequence) {
 }
 
 function generateRound() {
+  if (state.mode === "english" && state.englishConfig.mode === "exam") {
+    return generateExamRound();
+  }
+  state.examWords = [];
+  state.examRoles = [];
   if (state.mode === "english") {
     const options = state.englishStyle === "img2en"
       ? { requireVisual: true }
@@ -431,7 +809,11 @@ function createGrid() {
     button.type = "button";
     button.textContent = value;
     button.dataset.value = value;
-    if (String(value).length > 6) {
+    const textLength = String(value).length;
+    if (textLength > 10) {
+      // 11–14 个字母的考级长词用更小字号
+      button.classList.add("extra-long-text");
+    } else if (textLength > 6) {
       button.classList.add("long-text");
     }
     if (state.mode === "english") {
@@ -456,6 +838,9 @@ function handleCellClick(button) {
     const rect = button.getBoundingClientRect();
     state.currentIndex += 1;
     state.combo += 1;
+    if (state.combo > state.maxCombo) {
+      state.maxCombo = state.combo;
+    }
     button.classList.add("correct");
     button.disabled = true;
     setTimeout(() => {
@@ -478,6 +863,8 @@ function handleCellClick(button) {
   } else {
     state.errors += 1;
     errorCount.textContent = state.errors;
+    // 记录当前目标词发生过点错，供结算词汇掌握度使用
+    state.targetErrorSet.add(state.currentIndex);
     const penalty = ERROR_PENALTY_SECONDS[state.difficulty] ?? 0;
     if (penalty > 0) {
       state.penaltyMs += penalty * 1000;
@@ -640,6 +1027,8 @@ function startGame() {
   state.targetItems = round.targetItems || [];
   state.currentIndex = 0;
   state.errors = 0;
+  state.maxCombo = 0;
+  state.targetErrorSet = new Set();
   state.paused = false;
   state.pausedAt = null;
   errorCount.textContent = "0";
@@ -669,21 +1058,39 @@ function finishGame(timeout = false) {
   const starText = timeout ? "☆☆☆" : calculateStars(resultTimeValue, state.errors);
   const starCount = (starText.match(/★/g) || []).length;
   const isNewBest = saveScore(resultTimeValue, state.errors, timeout);
+  // 词汇结算仅针对完成的考级对局
+  const vocabOutcome = timeout ? null : recordRoundVocab();
+  const growthOutcome = recordRoundGrowth({
+    mode: state.mode,
+    size: state.size,
+    stars: starCount,
+    errors: state.errors,
+    timeout,
+    isNewBest,
+    maxCombo: state.maxCombo,
+    newMastered: vocabOutcome ? vocabOutcome.mastered : 0,
+    examMasteryRates: examRoundActive() ? computeExamMasteryRates() : undefined
+  });
 
   resultTitle.textContent = timeout ? "时间到！" : "完成！";
   resultErrors.textContent = state.errors;
   renderStars(starCount);
   newRecordBadge.classList.toggle("is-hidden", !isNewBest);
   animateResultTime(resultTimeValue);
+  renderResultGrowth(growthOutcome);
+  renderVocabStats(vocabOutcome);
+  updateExamSummary();
   renderRecentScores();
   switchView("result");
 
   if (timeout) {
     fx()?.playTimeout(state.soundOn);
+  } else if (growthOutcome.leveledUp) {
+    fx()?.playLevelUp(state.soundOn);
   } else {
     fx()?.playChord(state.soundOn);
   }
-  if (state.fxOn && (starCount === 3 || isNewBest)) {
+  if (state.fxOn && (starCount === 3 || isNewBest || growthOutcome.leveledUp || growthOutcome.newBadges.length > 0)) {
     fx()?.launchConfetti(state.theme);
   }
 }
@@ -708,6 +1115,7 @@ function scoreKeyFor(mode) {
     difficulty: state.difficulty,
     countdownSeconds: state.countdownSeconds,
     mathConfig: state.mathConfig,
+    englishConfig: state.englishConfig,
     englishStyle: state.englishStyle,
     chineseStyle: state.chineseStyle
   });
@@ -756,12 +1164,15 @@ function renderBestStats() {
   bestStats.innerHTML = "";
   modes.forEach(([mode, label]) => {
     const record = scores[scoreKeyFor(mode)]?.best;
+    if (!record) return;
     const card = document.createElement("div");
     card.className = "stats-card";
     const title = document.createElement("strong");
     const bucketLabel = mode === "math" && state.mathConfig.mode === "custom"
       ? "自定义"
-      : DIFFICULTY_LABEL[state.difficulty];
+      : mode === "english" && state.englishConfig.mode === "exam"
+        ? examListLabel()
+        : DIFFICULTY_LABEL[state.difficulty];
     const translatedEnglish = mode === "english" && state.englishStyle !== "match";
     const translatedChinese = mode === "chinese" && state.chineseStyle !== "match";
     let displayLabel = label;
@@ -776,10 +1187,11 @@ function renderBestStats() {
     }
     title.textContent = `${displayLabel} · ${bucketLabel}${timerSuffix}`;
     const detail = document.createElement("div");
-    detail.textContent = record ? `${formatTime(record.time)} / 错误 ${record.errors}` : "暂无成绩";
+    detail.textContent = `${formatTime(record.time)} / 错误 ${record.errors}`;
     card.append(title, detail);
     bestStats.appendChild(card);
   });
+  bestStats.parentElement.hidden = !bestStats.childElementCount;
 }
 
 function renderRecentScores() {
@@ -804,6 +1216,159 @@ function clearScores() {
   if (!window.confirm("确定要清除所有成绩记录吗？")) return;
   writeStore(scoresKey, {});
   renderBestStats();
+}
+
+function loadGrowthProfile() {
+  return normalizeGrowthProfile(readStore(profileKey, null));
+}
+
+function saveGrowthProfile(profile) {
+  writeStore(profileKey, profile);
+}
+
+function recordRoundGrowth(round) {
+  const current = loadGrowthProfile();
+  const outcome = applyRoundToGrowthProfile(current, round);
+  saveGrowthProfile(outcome.profile);
+  renderGrowthBanner(outcome.profile);
+  return outcome;
+}
+
+function renderGrowthBanner(profile = loadGrowthProfile()) {
+  const info = getLevelInfo(profile.totalPoints);
+  growthBanner.classList.toggle("first-session", profile.totalPoints === 0);
+  growthIcon.textContent = info.icon;
+  growthLevel.textContent = `Lv.${info.level}`;
+  growthTitle.textContent = info.title;
+  growthXpText.textContent = `${info.pointsIntoLevel} / ${info.pointsForNextLevel} XP`;
+  growthXpFill.style.width = `${Math.round(info.progress * 100)}%`;
+  growthStreakPill.textContent = `🔥 ${profile.streakDays} 天`;
+  growthBadgePill.textContent = `🏅 ${profile.badges.length}/${GROWTH_BADGES.length}`;
+}
+
+function renderVocabStats(outcome) {
+  const element = document.getElementById("resultVocabStats");
+  if (!element) return;
+  if (!outcome) {
+    element.textContent = "";
+    element.classList.add("is-hidden");
+    return;
+  }
+  element.textContent = `新词 ${outcome.newCount} · 复习 ${outcome.dueCount} · 新掌握 ${outcome.mastered}`;
+  element.classList.remove("is-hidden");
+}
+
+function renderResultGrowth(outcome) {
+  const { reward, levelBefore, levelAfter, leveledUp, newBadges } = outcome;
+  if (leveledUp) {
+    resultLevelUp.textContent = `🎉 升级啦！${levelAfter.icon} Lv.${levelAfter.level} ${levelAfter.title}`;
+    resultLevelUp.classList.remove("is-hidden");
+  } else {
+    resultLevelUp.classList.add("is-hidden");
+  }
+
+  resultPointsTotal.textContent = `+${reward.total} XP`;
+  resultLevelLabel.textContent = `${levelAfter.icon} Lv.${levelAfter.level} ${levelAfter.title}`;
+
+  resultPointsBreakdown.innerHTML = "";
+  reward.items.forEach(item => {
+    const chip = document.createElement("span");
+    chip.className = "xp-chip";
+    chip.textContent = `${item.label} +${item.points}`;
+    resultPointsBreakdown.appendChild(chip);
+  });
+
+  const startPercent = leveledUp ? 0 : Math.round(levelBefore.progress * 100);
+  const endPercent = Math.round(levelAfter.progress * 100);
+  resultXpFill.style.width = `${startPercent}%`;
+  requestAnimationFrame(() => {
+    resultXpFill.style.width = `${endPercent}%`;
+  });
+  resultXpText.textContent = `累计 ${levelAfter.totalPoints} XP · 距离下一级还差 ${levelAfter.pointsToNext} XP`;
+
+  resultNewBadges.innerHTML = "";
+  if (newBadges.length > 0) {
+    const title = document.createElement("div");
+    title.className = "result-new-badges-title";
+    title.textContent = "解锁新徽章";
+    const list = document.createElement("div");
+    list.className = "result-new-badges-list";
+    newBadges.forEach(badge => {
+      const chip = document.createElement("span");
+      chip.className = "unlocked-badge-chip";
+      chip.textContent = `${badge.icon} ${badge.name}`;
+      list.appendChild(chip);
+    });
+    resultNewBadges.append(title, list);
+    resultNewBadges.classList.remove("is-hidden");
+  } else {
+    resultNewBadges.classList.add("is-hidden");
+  }
+}
+
+function renderGrowthModal(profile = loadGrowthProfile()) {
+  const info = getLevelInfo(profile.totalPoints);
+  growthModalIcon.textContent = info.icon;
+  growthModalLevel.textContent = `Lv.${info.level} ${info.title}`;
+  growthModalXpText.textContent = `累计 ${info.totalPoints} XP · 距离下一级还差 ${info.pointsToNext} XP`;
+  growthModalXpFill.style.width = `${Math.round(info.progress * 100)}%`;
+
+  growthStatRounds.textContent = `${profile.completedRounds}`;
+  growthStatStars.textContent = `${profile.totalStars}`;
+  growthStatPerfect.textContent = `${profile.perfectRounds}`;
+  growthStatStreak.textContent = `${profile.streakDays} 天`;
+
+  const unlockedSet = new Set(profile.badges);
+  growthBadgeCount.textContent = `${profile.badges.length} / ${GROWTH_BADGES.length}`;
+  growthBadgeGrid.innerHTML = "";
+  GROWTH_BADGES.forEach(badge => {
+    const unlocked = unlockedSet.has(badge.id);
+    const card = document.createElement("div");
+    card.className = `badge-card ${unlocked ? "is-unlocked" : "is-locked"}`;
+
+    const icon = document.createElement("div");
+    icon.className = "badge-card-icon";
+    icon.textContent = badge.icon;
+
+    const name = document.createElement("div");
+    name.className = "badge-card-name";
+    name.textContent = badge.name;
+
+    const desc = document.createElement("div");
+    desc.className = "badge-card-desc";
+    desc.textContent = badge.desc;
+
+    const badgeState = document.createElement("span");
+    badgeState.className = "badge-card-state";
+    badgeState.textContent = unlocked ? "已获得" : "未解锁";
+
+    card.append(icon, name, desc, badgeState);
+    growthBadgeGrid.appendChild(card);
+  });
+}
+
+function openGrowthModal() {
+  renderGrowthModal();
+  growthModal.classList.remove("is-hidden");
+}
+
+function closeGrowthModal() {
+  growthModal.classList.add("is-hidden");
+}
+
+function resetGrowthProfile() {
+  if (!window.confirm("确定要重置所有积分、等级和徽章吗？")) return;
+  const fresh = normalizeGrowthProfile(null);
+  saveGrowthProfile(fresh);
+  renderGrowthBanner(fresh);
+  if (!growthModal.classList.contains("is-hidden")) {
+    renderGrowthModal(fresh);
+  }
+  if (window.confirm("是否同时清空词汇学习进度？")) {
+    saveVocab(normalizeVocabProgress(null));
+    applyEnglishConfigToUI();
+    updateExamSummary();
+  }
 }
 
 function toggleCountdown() {
@@ -836,10 +1401,12 @@ function leaveGame() {
   state.paused = false;
   state.pausedAt = null;
   state.combo = 0;
+  state.maxCombo = 0;
   grid.classList.remove("combo-hot", "is-shaking");
   overlay.classList.add("is-hidden");
   switchView("home");
   renderBestStats();
+  renderGrowthBanner();
 }
 
 function restartGame() {
@@ -927,12 +1494,32 @@ function syncCustomWordsAndSave() {
   saveSettings();
 }
 
+const LESSON_PREVIEWS = {
+  number: ["数字训练", "跟随目标，依次找到对应的数字。", "8 3 6 4 1 9 2 7 5"],
+  math: ["数学训练", "先心算，再点出方格里的答案。", "8 3 6 4 5 9 2 7 1"],
+  english: ["英文训练", "看清目标，在方格中找到对应的词。", "sun fox sea pen cat egg bus dog cup"],
+  chinese: ["汉字训练", "跟随字音和字形，找到对应的方格。", "云 日 山 月 木 火 水 土 田"]
+};
+
+function showLessonPreview(mode) {
+  const [title, hint, sample] = LESSON_PREVIEWS[mode];
+  document.getElementById("lessonTitle").textContent = title;
+  document.getElementById("lessonHint").textContent = hint;
+  document.getElementById("startGame").textContent = `开始${title}`;
+  const board = document.getElementById("lessonSample");
+  board.classList.toggle("word-sample", mode === "english");
+  sample.split(" ").forEach((value, index) => {
+    board.children[index].textContent = value;
+  });
+}
+
 function setupControls() {
   const modeButtons = document.querySelectorAll(".segmented-btn[data-mode]");
   modeButtons.forEach(button => {
     button.addEventListener("click", () => {
       setActive(modeButtons, button);
       state.mode = button.dataset.mode;
+      showLessonPreview(state.mode);
       applyEnglishStyleToUI();
       applyChineseStyleToUI();
       renderBestStats();
@@ -1068,6 +1655,65 @@ function setupControls() {
 
   document.getElementById("mathPreviewRefresh").addEventListener("click", renderMathPreview);
 
+  const englishConfigModeButtons = document.querySelectorAll(".segmented-btn[data-english-config-mode]");
+  englishConfigModeButtons.forEach(button => {
+    button.addEventListener("click", () => {
+      const next = { ...state.englishConfig, mode: button.dataset.englishConfigMode };
+      state.englishConfig = normalizeEnglishConfig(next, getExamUnitCount(next));
+      applyEnglishConfigToUI();
+      saveSettings();
+      renderBestStats();
+      updateExamSummary();
+    });
+  });
+
+  document.querySelectorAll(".chip-btn[data-exam-list]").forEach(button => {
+    button.addEventListener("click", () => {
+      const next = { ...state.englishConfig, list: button.dataset.examList };
+      state.englishConfig = normalizeEnglishConfig(next, getExamUnitCount(next));
+      applyEnglishConfigToUI();
+      saveSettings();
+      renderBestStats();
+      updateExamSummary();
+      showExamStatus(`已切换到 ${examListLabel()} 词表`);
+    });
+  });
+
+  document.getElementById("examUnitFrom").addEventListener("change", (event) => {
+    const next = { ...state.englishConfig, unitFrom: Number(event.target.value) };
+    state.englishConfig = normalizeEnglishConfig(next, getExamUnitCount(next));
+    applyEnglishConfigToUI();
+    saveSettings();
+    renderBestStats();
+    updateExamSummary();
+  });
+
+  document.getElementById("examUnitTo").addEventListener("change", (event) => {
+    const next = { ...state.englishConfig, unitTo: Number(event.target.value) };
+    state.englishConfig = normalizeEnglishConfig(next, getExamUnitCount(next));
+    applyEnglishConfigToUI();
+    saveSettings();
+    renderBestStats();
+    updateExamSummary();
+  });
+
+  document.getElementById("examReview").addEventListener("change", (event) => {
+    const next = { ...state.englishConfig, review: event.target.checked };
+    state.englishConfig = normalizeEnglishConfig(next, getExamUnitCount(next));
+    applyEnglishConfigToUI();
+    saveSettings();
+  });
+
+  document.getElementById("examPreviewRefresh").addEventListener("click", renderExamPreview);
+
+  document.getElementById("resetVocab").addEventListener("click", () => {
+    if (!window.confirm("确定要清空全部词汇学习进度吗？此操作无法撤销。")) return;
+    saveVocab(normalizeVocabProgress(null));
+    applyEnglishConfigToUI();
+    updateExamSummary();
+    showExamStatus("词汇进度已清空");
+  });
+
   countdownSeconds.addEventListener("change", (event) => {
     state.countdownSeconds = clampCountdownSeconds(event.target.value);
     event.target.value = state.countdownSeconds;
@@ -1100,6 +1746,17 @@ function setupControls() {
   });
 
   document.getElementById("clearScores").addEventListener("click", clearScores);
+  document.getElementById("resetGrowth").addEventListener("click", resetGrowthProfile);
+  growthBanner.addEventListener("click", openGrowthModal);
+  document.getElementById("closeGrowthModal").addEventListener("click", closeGrowthModal);
+  growthModal.addEventListener("click", (event) => {
+    if (event.target === growthModal) closeGrowthModal();
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !growthModal.classList.contains("is-hidden")) {
+      closeGrowthModal();
+    }
+  });
 
   document.getElementById("soundToggle").addEventListener("change", (event) => {
     state.soundOn = event.target.checked;
@@ -1165,6 +1822,7 @@ function openSettings() {
     state.pausedAt = null;
     overlay.classList.add("is-hidden");
   }
+  closeGrowthModal();
   renderBestStats();
   switchView("settings");
 }
@@ -1181,5 +1839,6 @@ loadSettings();
 setupControls();
 initSegmentIndicators();
 renderBestStats();
+renderGrowthBanner();
 toggleCountdown();
 registerServiceWorker();
