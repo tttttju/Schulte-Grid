@@ -20,7 +20,11 @@ const {
   formatTime,
   elapsedMilliseconds: calcElapsedMilliseconds,
   calculateStars: calcStars,
-  scoreKeyFor: buildScoreKey
+  scoreKeyFor: buildScoreKey,
+  GROWTH_BADGES,
+  normalizeGrowthProfile,
+  getLevelInfo,
+  applyRoundToGrowthProfile
 } = window.SchulteCore;
 
 const state = {
@@ -44,6 +48,7 @@ const state = {
   currentIndex: 0,
   errors: 0,
   combo: 0,
+  maxCombo: 0,
   timer: null,
   startTime: null,
   pausedTotalMs: 0,
@@ -78,6 +83,35 @@ const newRecordBadge = document.getElementById("newRecordBadge");
 const comboBadge = document.getElementById("comboBadge");
 const progressFill = document.getElementById("progressFill");
 
+const growthBanner = document.getElementById("growthBanner");
+const growthIcon = document.getElementById("growthIcon");
+const growthLevel = document.getElementById("growthLevel");
+const growthTitle = document.getElementById("growthTitle");
+const growthXpText = document.getElementById("growthXpText");
+const growthXpFill = document.getElementById("growthXpFill");
+const growthStreakPill = document.getElementById("growthStreakPill");
+const growthBadgePill = document.getElementById("growthBadgePill");
+
+const resultLevelUp = document.getElementById("resultLevelUp");
+const resultPointsTotal = document.getElementById("resultPointsTotal");
+const resultLevelLabel = document.getElementById("resultLevelLabel");
+const resultPointsBreakdown = document.getElementById("resultPointsBreakdown");
+const resultXpFill = document.getElementById("resultXpFill");
+const resultXpText = document.getElementById("resultXpText");
+const resultNewBadges = document.getElementById("resultNewBadges");
+
+const growthModal = document.getElementById("growthModal");
+const growthModalIcon = document.getElementById("growthModalIcon");
+const growthModalLevel = document.getElementById("growthModalLevel");
+const growthModalXpText = document.getElementById("growthModalXpText");
+const growthModalXpFill = document.getElementById("growthModalXpFill");
+const growthStatRounds = document.getElementById("growthStatRounds");
+const growthStatStars = document.getElementById("growthStatStars");
+const growthStatPerfect = document.getElementById("growthStatPerfect");
+const growthStatStreak = document.getElementById("growthStatStreak");
+const growthBadgeCount = document.getElementById("growthBadgeCount");
+const growthBadgeGrid = document.getElementById("growthBadgeGrid");
+
 const countdownConfig = document.getElementById("countdownConfig");
 const countdownSeconds = document.getElementById("countdownSeconds");
 
@@ -100,6 +134,7 @@ function fx() {
 
 const scoresKey = "schulte_scores";
 const settingsKey = "schulte_settings";
+const profileKey = "schulte_profile";
 
 function readStore(key, fallback) {
   try {
@@ -456,6 +491,9 @@ function handleCellClick(button) {
     const rect = button.getBoundingClientRect();
     state.currentIndex += 1;
     state.combo += 1;
+    if (state.combo > state.maxCombo) {
+      state.maxCombo = state.combo;
+    }
     button.classList.add("correct");
     button.disabled = true;
     setTimeout(() => {
@@ -640,6 +678,7 @@ function startGame() {
   state.targetItems = round.targetItems || [];
   state.currentIndex = 0;
   state.errors = 0;
+  state.maxCombo = 0;
   state.paused = false;
   state.pausedAt = null;
   errorCount.textContent = "0";
@@ -669,21 +708,33 @@ function finishGame(timeout = false) {
   const starText = timeout ? "☆☆☆" : calculateStars(resultTimeValue, state.errors);
   const starCount = (starText.match(/★/g) || []).length;
   const isNewBest = saveScore(resultTimeValue, state.errors, timeout);
+  const growthOutcome = recordRoundGrowth({
+    mode: state.mode,
+    size: state.size,
+    stars: starCount,
+    errors: state.errors,
+    timeout,
+    isNewBest,
+    maxCombo: state.maxCombo
+  });
 
   resultTitle.textContent = timeout ? "时间到！" : "完成！";
   resultErrors.textContent = state.errors;
   renderStars(starCount);
   newRecordBadge.classList.toggle("is-hidden", !isNewBest);
   animateResultTime(resultTimeValue);
+  renderResultGrowth(growthOutcome);
   renderRecentScores();
   switchView("result");
 
   if (timeout) {
     fx()?.playTimeout(state.soundOn);
+  } else if (growthOutcome.leveledUp) {
+    fx()?.playLevelUp(state.soundOn);
   } else {
     fx()?.playChord(state.soundOn);
   }
-  if (state.fxOn && (starCount === 3 || isNewBest)) {
+  if (state.fxOn && (starCount === 3 || isNewBest || growthOutcome.leveledUp || growthOutcome.newBadges.length > 0)) {
     fx()?.launchConfetti(state.theme);
   }
 }
@@ -806,6 +857,141 @@ function clearScores() {
   renderBestStats();
 }
 
+function loadGrowthProfile() {
+  return normalizeGrowthProfile(readStore(profileKey, null));
+}
+
+function saveGrowthProfile(profile) {
+  writeStore(profileKey, profile);
+}
+
+function recordRoundGrowth(round) {
+  const current = loadGrowthProfile();
+  const outcome = applyRoundToGrowthProfile(current, round);
+  saveGrowthProfile(outcome.profile);
+  renderGrowthBanner(outcome.profile);
+  return outcome;
+}
+
+function renderGrowthBanner(profile = loadGrowthProfile()) {
+  const info = getLevelInfo(profile.totalPoints);
+  growthIcon.textContent = info.icon;
+  growthLevel.textContent = `Lv.${info.level}`;
+  growthTitle.textContent = info.title;
+  growthXpText.textContent = `${info.pointsIntoLevel} / ${info.pointsForNextLevel} XP`;
+  growthXpFill.style.width = `${Math.round(info.progress * 100)}%`;
+  growthStreakPill.textContent = `🔥 ${profile.streakDays} 天`;
+  growthBadgePill.textContent = `🏅 ${profile.badges.length}/${GROWTH_BADGES.length}`;
+}
+
+function renderResultGrowth(outcome) {
+  const { reward, levelBefore, levelAfter, leveledUp, newBadges } = outcome;
+  if (leveledUp) {
+    resultLevelUp.textContent = `🎉 升级啦！${levelAfter.icon} Lv.${levelAfter.level} ${levelAfter.title}`;
+    resultLevelUp.classList.remove("is-hidden");
+  } else {
+    resultLevelUp.classList.add("is-hidden");
+  }
+
+  resultPointsTotal.textContent = `+${reward.total} XP`;
+  resultLevelLabel.textContent = `${levelAfter.icon} Lv.${levelAfter.level} ${levelAfter.title}`;
+
+  resultPointsBreakdown.innerHTML = "";
+  reward.items.forEach(item => {
+    const chip = document.createElement("span");
+    chip.className = "xp-chip";
+    chip.textContent = `${item.label} +${item.points}`;
+    resultPointsBreakdown.appendChild(chip);
+  });
+
+  const startPercent = leveledUp ? 0 : Math.round(levelBefore.progress * 100);
+  const endPercent = Math.round(levelAfter.progress * 100);
+  resultXpFill.style.width = `${startPercent}%`;
+  requestAnimationFrame(() => {
+    resultXpFill.style.width = `${endPercent}%`;
+  });
+  resultXpText.textContent = `累计 ${levelAfter.totalPoints} XP · 距离下一级还差 ${levelAfter.pointsToNext} XP`;
+
+  resultNewBadges.innerHTML = "";
+  if (newBadges.length > 0) {
+    const title = document.createElement("div");
+    title.className = "result-new-badges-title";
+    title.textContent = "解锁新徽章";
+    const list = document.createElement("div");
+    list.className = "result-new-badges-list";
+    newBadges.forEach(badge => {
+      const chip = document.createElement("span");
+      chip.className = "unlocked-badge-chip";
+      chip.textContent = `${badge.icon} ${badge.name}`;
+      list.appendChild(chip);
+    });
+    resultNewBadges.append(title, list);
+    resultNewBadges.classList.remove("is-hidden");
+  } else {
+    resultNewBadges.classList.add("is-hidden");
+  }
+}
+
+function renderGrowthModal(profile = loadGrowthProfile()) {
+  const info = getLevelInfo(profile.totalPoints);
+  growthModalIcon.textContent = info.icon;
+  growthModalLevel.textContent = `Lv.${info.level} ${info.title}`;
+  growthModalXpText.textContent = `累计 ${info.totalPoints} XP · 距离下一级还差 ${info.pointsToNext} XP`;
+  growthModalXpFill.style.width = `${Math.round(info.progress * 100)}%`;
+
+  growthStatRounds.textContent = `${profile.completedRounds}`;
+  growthStatStars.textContent = `${profile.totalStars}`;
+  growthStatPerfect.textContent = `${profile.perfectRounds}`;
+  growthStatStreak.textContent = `${profile.streakDays} 天`;
+
+  const unlockedSet = new Set(profile.badges);
+  growthBadgeCount.textContent = `${profile.badges.length} / ${GROWTH_BADGES.length}`;
+  growthBadgeGrid.innerHTML = "";
+  GROWTH_BADGES.forEach(badge => {
+    const unlocked = unlockedSet.has(badge.id);
+    const card = document.createElement("div");
+    card.className = `badge-card ${unlocked ? "is-unlocked" : "is-locked"}`;
+
+    const icon = document.createElement("div");
+    icon.className = "badge-card-icon";
+    icon.textContent = badge.icon;
+
+    const name = document.createElement("div");
+    name.className = "badge-card-name";
+    name.textContent = badge.name;
+
+    const desc = document.createElement("div");
+    desc.className = "badge-card-desc";
+    desc.textContent = badge.desc;
+
+    const badgeState = document.createElement("span");
+    badgeState.className = "badge-card-state";
+    badgeState.textContent = unlocked ? "已获得" : "未解锁";
+
+    card.append(icon, name, desc, badgeState);
+    growthBadgeGrid.appendChild(card);
+  });
+}
+
+function openGrowthModal() {
+  renderGrowthModal();
+  growthModal.classList.remove("is-hidden");
+}
+
+function closeGrowthModal() {
+  growthModal.classList.add("is-hidden");
+}
+
+function resetGrowthProfile() {
+  if (!window.confirm("确定要重置所有积分、等级和徽章吗？")) return;
+  const fresh = normalizeGrowthProfile(null);
+  saveGrowthProfile(fresh);
+  renderGrowthBanner(fresh);
+  if (!growthModal.classList.contains("is-hidden")) {
+    renderGrowthModal(fresh);
+  }
+}
+
 function toggleCountdown() {
   countdownConfig.classList.toggle("is-hidden", state.timerMode !== "countdown");
 }
@@ -836,10 +1022,12 @@ function leaveGame() {
   state.paused = false;
   state.pausedAt = null;
   state.combo = 0;
+  state.maxCombo = 0;
   grid.classList.remove("combo-hot", "is-shaking");
   overlay.classList.add("is-hidden");
   switchView("home");
   renderBestStats();
+  renderGrowthBanner();
 }
 
 function restartGame() {
@@ -1100,6 +1288,17 @@ function setupControls() {
   });
 
   document.getElementById("clearScores").addEventListener("click", clearScores);
+  document.getElementById("resetGrowth").addEventListener("click", resetGrowthProfile);
+  growthBanner.addEventListener("click", openGrowthModal);
+  document.getElementById("closeGrowthModal").addEventListener("click", closeGrowthModal);
+  growthModal.addEventListener("click", (event) => {
+    if (event.target === growthModal) closeGrowthModal();
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !growthModal.classList.contains("is-hidden")) {
+      closeGrowthModal();
+    }
+  });
 
   document.getElementById("soundToggle").addEventListener("change", (event) => {
     state.soundOn = event.target.checked;
@@ -1165,6 +1364,7 @@ function openSettings() {
     state.pausedAt = null;
     overlay.classList.add("is-hidden");
   }
+  closeGrowthModal();
   renderBestStats();
   switchView("settings");
 }
@@ -1181,5 +1381,6 @@ loadSettings();
 setupControls();
 initSegmentIndicators();
 renderBestStats();
+renderGrowthBanner();
 toggleCountdown();
 registerServiceWorker();

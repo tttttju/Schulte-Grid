@@ -278,6 +278,13 @@
     });
   }
 
+  function playLevelUp(soundOn) {
+    if (!soundOn) return;
+    [523.25, 659.25, 783.99, 987.77, 1046.5].forEach((frequency, index) => {
+      tone(frequency, index * 0.085, 0.45, "triangle", 0.13);
+    });
+  }
+
   function playTimeout(soundOn) {
     if (!soundOn) return;
     tone(392, 0, 0.2, "sine", 0.1);
@@ -293,6 +300,7 @@
     playNote,
     playError,
     playChord,
+    playLevelUp,
     playTimeout
   };
 })(window);

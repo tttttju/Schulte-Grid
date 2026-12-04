@@ -29,6 +29,29 @@
 
   <main class="app">
     <section id="homeView" class="view view-active">
+      <button id="growthBanner" class="card growth-banner" type="button" aria-label="查看成长与徽章">
+        <div class="growth-banner-top">
+          <div class="growth-identity">
+            <span id="growthIcon" class="growth-icon" aria-hidden="true">🌱</span>
+            <div class="growth-title-wrap">
+              <div class="growth-level-row">
+                <span id="growthLevel" class="growth-level-badge">Lv.1</span>
+                <strong id="growthTitle" class="growth-title">专注萌芽</strong>
+              </div>
+              <span id="growthXpText" class="growth-xp-sub">0 / 60 XP</span>
+            </div>
+          </div>
+          <div class="growth-meta">
+            <span id="growthStreakPill" class="growth-pill">🔥 0 天</span>
+            <span id="growthBadgePill" class="growth-pill">🏅 0/8</span>
+            <span class="growth-chevron" aria-hidden="true">›</span>
+          </div>
+        </div>
+        <div class="growth-progress-track" aria-hidden="true">
+          <div id="growthXpFill" class="growth-progress-fill"></div>
+        </div>
+      </button>
+
       <div class="card">
         <h2>开始游戏</h2>
         <div class="form-group">
@@ -119,6 +142,19 @@
           <p>用时：<span id="resultTime">00:00</span></p>
           <p>错误：<span id="resultErrors">0</span></p>
           <p class="result-stars-row">星星奖励：<span id="resultStars" class="result-stars" aria-label="3 颗星"></span></p>
+        </div>
+        <div id="resultGrowth" class="result-growth">
+          <div id="resultLevelUp" class="level-up-banner is-hidden">🎉 升级啦！</div>
+          <div class="result-growth-head">
+            <span id="resultPointsTotal" class="result-xp-gain">+0 XP</span>
+            <span id="resultLevelLabel" class="result-level-label">🌱 Lv.1 专注萌芽</span>
+          </div>
+          <div id="resultPointsBreakdown" class="xp-breakdown"></div>
+          <div class="growth-progress-track" aria-hidden="true">
+            <div id="resultXpFill" class="growth-progress-fill"></div>
+          </div>
+          <p id="resultXpText" class="growth-xp-sub"></p>
+          <div id="resultNewBadges" class="result-new-badges is-hidden"></div>
         </div>
         <div id="recentScores" class="recent-scores"></div>
         <button id="playAgain" class="primary-btn">再玩一次</button>
@@ -240,6 +276,7 @@
         <p class="hint" id="wordBankStatus"></p>
         <button id="closeSettings" class="primary-btn">完成</button>
         <button id="clearScores" class="ghost-btn danger full-width">清除成绩记录</button>
+        <button id="resetGrowth" class="ghost-btn danger full-width">重置成长与徽章</button>
       </div>
     </section>
   </main>
@@ -249,6 +286,48 @@
       <p id="overlayText">已暂停</p>
       <button id="resumeGame" class="primary-btn">继续</button>
       <button id="overlayBackHome" class="ghost-btn full-width">返回首页</button>
+    </div>
+  </div>
+
+  <div id="growthModal" class="overlay is-hidden" role="dialog" aria-modal="true" aria-labelledby="growthModalTitle">
+    <div class="overlay-card growth-modal-card">
+      <div class="growth-modal-head">
+        <h2 id="growthModalTitle">成长与徽章</h2>
+        <button id="closeGrowthModal" class="ghost-btn small" type="button" aria-label="关闭">关闭</button>
+      </div>
+      <div class="growth-modal-hero">
+        <span id="growthModalIcon" class="growth-modal-icon" aria-hidden="true">🌱</span>
+        <div class="growth-modal-level-info">
+          <strong id="growthModalLevel">Lv.1 专注萌芽</strong>
+          <span id="growthModalXpText" class="growth-xp-sub">累计 0 XP · 距离下一级还差 60 XP</span>
+          <div class="growth-progress-track" aria-hidden="true">
+            <div id="growthModalXpFill" class="growth-progress-fill"></div>
+          </div>
+        </div>
+      </div>
+      <div class="growth-stats-row">
+        <div class="growth-stat-item">
+          <strong id="growthStatRounds">0</strong>
+          <span>通关局数</span>
+        </div>
+        <div class="growth-stat-item">
+          <strong id="growthStatStars">0</strong>
+          <span>累计星星</span>
+        </div>
+        <div class="growth-stat-item">
+          <strong id="growthStatPerfect">0</strong>
+          <span>零失误</span>
+        </div>
+        <div class="growth-stat-item">
+          <strong id="growthStatStreak">0 天</strong>
+          <span>连续练习</span>
+        </div>
+      </div>
+      <div class="growth-badges-head">
+        <h3>成就徽章</h3>
+        <span id="growthBadgeCount" class="growth-xp-sub">0 / 8</span>
+      </div>
+      <div id="growthBadgeGrid" class="badge-grid"></div>
     </div>
   </div>
 
