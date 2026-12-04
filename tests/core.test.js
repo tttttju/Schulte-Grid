@@ -924,10 +924,20 @@ test("applyRoundToGrowthProfile awards XP, detects level-up, and unlocks badges 
 
   // Complete 6 more 3-star rounds across days 5..7 to reach 10 three-star rounds and 7-day streak
   const dates = ["2026-12-05", "2026-12-06", "2026-12-07", "2026-12-07", "2026-12-07", "2026-12-07"];
-  dates.forEach(date => {
+  dates.forEach((date, index) => {
     profile = core.applyRoundToGrowthProfile(
       profile,
-      { mode: "number", size: 3, stars: 3, errors: 0, timeout: false, isNewBest: false, maxCombo: 9 },
+      {
+        mode: "number",
+        size: 3,
+        stars: 3,
+        errors: 0,
+        timeout: false,
+        isNewBest: false,
+        maxCombo: 9,
+        // 最后一轮携带考级掌握率，解锁 KET / PET 词汇徽章
+        examMasteryRates: index === dates.length - 1 ? { ket: 0.95, pet: 0.92 } : undefined
+      },
       date
     ).profile;
   });
@@ -936,4 +946,380 @@ test("applyRoundToGrowthProfile awards XP, detects level-up, and unlocks badges 
   assert.ok(profile.badges.includes("ten_three_stars"));
   assert.ok(profile.badges.includes("streak_7"));
   assert.equal(profile.badges.length, core.GROWTH_BADGES.length);
+});
+
+// ---------- 考级词汇（KET / PET）与掌握度 ----------
+
+test("normalizeEnglishConfig falls back to defaults and clamps unit ranges", () => {
+  assert.deepEqual(core.normalizeEnglishConfig(), {
+    mode: "default",
+    list: "ket",
+    unitFrom: 1,
+    unitTo: 0,
+    review: true
+  });
+  assert.deepEqual(core.normalizeEnglishConfig(null), core.normalizeEnglishConfig());
+  assert.deepEqual(core.normalizeEnglishConfig({ mode: "exam", list: "pet" }), {
+    mode: "exam",
+    list: "pet",
+    unitFrom: 1,
+    unitTo: 0,
+    review: true
+  });
+  // 非法取值回退默认
+  assert.equal(core.normalizeEnglishConfig({ mode: "weird" }).mode, "default");
+  assert.equal(core.normalizeEnglishConfig({ list: "toefl" }).list, "ket");
+  assert.equal(core.normalizeEnglishConfig({ review: "yes" }).review, false);
+  assert.equal(core.normalizeEnglishConfig({}).review, true);
+  // 已知单元总数时夹取范围
+  const clamped = core.normalizeEnglishConfig(
+    { mode: "exam", unitFrom: 9, unitTo: 2 }, 6
+  );
+  assert.equal(clamped.unitFrom, 6);
+  assert.equal(clamped.unitTo, 6);
+  const allUnits = core.normalizeEnglishConfig({ mode: "exam", unitFrom: 3, unitTo: 0 }, 6);
+  assert.equal(allUnits.unitTo, 0);
+});
+
+test("splitExamUnits chunks entries into fixed-size units", () => {
+  const units = core.splitExamUnits([1, 2, 3, 4, 5, 6, 7], 3);
+  assert.deepEqual(units, [[1, 2, 3], [4, 5, 6], [7]]);
+  assert.deepEqual(core.splitExamUnits([], 25), []);
+  assert.deepEqual(core.splitExamUnits([1], 0), [[1]]);
+});
+
+test("getExamScope merges tables and slices unit ranges", () => {
+  const levels = [
+    { id: "ket", words: [{ word: "a", zh: "一" }, { word: "b", zh: "二" }, { word: "c", zh: "三" }] },
+    { id: "pet", words: [{ word: "d", zh: "四" }, { word: "e", zh: "五" }] }
+  ];
+  const size = 2;
+  const ketScope = core.getExamScope(levels, { list: "ket", unitSize: size });
+  assert.equal(ketScope.unitCount, 2);
+  assert.deepEqual(ketScope.entries, [
+    { word: "a", zh: "一" }, { word: "b", zh: "二" }, { word: "c", zh: "三" }
+  ]);
+
+  const petMiddle = core.getExamScope(levels, { list: "pet", unitFrom: 2, unitTo: 3, unitSize: size });
+  assert.equal(petMiddle.unitCount, 3);
+  assert.equal(petMiddle.unitFrom, 2);
+  assert.equal(petMiddle.unitTo, 3);
+  assert.deepEqual(
+    petMiddle.entries.map(entry => entry.word),
+    ["c", "d", "e"] // 3、4 属第 2 单元，5 属第 3 单元
+  );
+  // unitTo 超界被夹取
+  const clamped = core.getExamScope(levels, { list: "pet", unitFrom: 3, unitTo: 9, unitSize: size });
+  assert.equal(clamped.unitTo, 3);
+  assert.deepEqual(clamped.entries.map(entry => entry.word), ["e"]);
+  // 未知词表回退为空
+  assert.deepEqual(core.getExamScope(levels, { list: "toefl" }).entries, []);
+});
+
+test("relaxed entry validation accepts hyphens and apostrophes", () => {
+  const merged = core.mergeEnglishEntries(
+    { all: [{ word: "t-shirt", zh: "T恤" }, { word: "don't", zh: "不要" }] },
+    [],
+    { requireTranslation: true }
+  );
+  assert.deepEqual(merged, [
+    { word: "t-shirt", zh: "T恤" },
+    { word: "don't", zh: "不要" }
+  ]);
+  // 首字符必须是字母
+  assert.equal(core.mergeEnglishEntries({ all: ["-abc"] }, []).length, 0);
+  assert.equal(core.mergeEnglishEntries({ all: ["123"] }, []).length, 0);
+  // 自定义解析同样支持连字符与撇号
+  const parsed = core.parseCustomEnglishEntries("t-shirt=T恤\ndon't=不要\nbad!=错");
+  assert.deepEqual(parsed, [
+    { word: "t-shirt", zh: "T恤" },
+    { word: "don't", zh: "不要" }
+  ]);
+});
+
+test("normalizeVocabProgress sanitizes records and drops invalid words", () => {
+  assert.deepEqual(core.normalizeVocabProgress(null), { version: 1, words: {} });
+  const normalized = core.normalizeVocabProgress({
+    version: 9,
+    words: {
+      "apple": { s: 2, c: 4, w: 1, t: 1733300000000 },
+      "bad!": { s: 5, c: 1, w: 0, t: 1 },
+      "pear": { s: 99, c: -3, w: "x", t: -5 }
+    }
+  });
+  assert.deepEqual(normalized, {
+    version: 1,
+    words: {
+      "apple": { s: 2, c: 4, w: 1, t: 1733300000000 },
+      "pear": { s: 5, c: 0, w: 0, t: 0 }
+    }
+  });
+});
+
+test("applyVocabResult promotes due words and resets on error", () => {
+  const now = 1733300000000;
+  const progress = { version: 1, words: { apple: { s: 3, c: 2, w: 1, t: now } } };
+
+  // 到期词答对：阶段 +1
+  let next = core.applyVocabResult(progress, "apple", { correct: true, effect: "promote" }, now + 1);
+  assert.deepEqual(next.words.apple, { s: 4, c: 3, w: 1, t: now + 1 });
+  // 答错回到阶段 1
+  next = core.applyVocabResult(progress, "apple", { correct: false, effect: "promote" }, now + 1);
+  assert.equal(next.words.apple.s, 1);
+  // 未到期填充词答对不升阶，答错仍然回 1
+  next = core.applyVocabResult(progress, "apple", { correct: true, effect: "fill" }, now + 1);
+  assert.equal(next.words.apple.s, 3);
+  next = core.applyVocabResult(progress, "apple", { correct: false, effect: "fill" }, now + 1);
+  assert.equal(next.words.apple.s, 1);
+  // 仅记录出现（如找相同词）不改变阶段
+  next = core.applyVocabResult(progress, "apple", { correct: false, effect: "record" }, now + 1);
+  assert.equal(next.words.apple.s, 3);
+  assert.equal(next.words.apple.w, 2);
+  // 新词答对进入阶段 1，最高到 5
+  next = core.applyVocabResult({}, "banana", { correct: true, effect: "promote" }, now);
+  assert.equal(next.words.banana.s, 1);
+  const maxed = { version: 1, words: { banana: { s: 5, c: 9, w: 0, t: now } } };
+  next = core.applyVocabResult(maxed, "banana", { correct: true, effect: "promote" }, now + 1);
+  assert.equal(next.words.banana.s, 5);
+});
+
+test("selectExamWords prioritises due words and caps fresh words", () => {
+  const examWord = index => "w"
+    + String.fromCharCode(97 + Math.floor(index / 26))
+    + String.fromCharCode(97 + (index % 26));
+  const scope = Array.from({ length: 30 }, (_, index) => ({
+    word: examWord(index),
+    zh: `词${index}`
+  }));
+  const now = 1733300000000;
+  let progress = { version: 1, words: {} };
+  // 前 10 个为阶段 1（间隔 0 天，立即到期）；第 11-20 个为阶段 2 且 1 小时前作答（23 小时后到期）
+  scope.slice(0, 10).forEach((entry, index) => {
+    progress = core.applyVocabResult(progress, entry.word, { correct: true, effect: "promote" }, now - 100000);
+  });
+  scope.slice(10, 20).forEach((entry, index) => {
+    progress = core.applyVocabResult(progress, entry.word, { correct: true, effect: "promote" }, now - 3600000);
+  });
+  scope.slice(10, 20).forEach((entry, index) => {
+    progress = core.applyVocabResult(progress, entry.word, { correct: true, effect: "promote" }, now - 3600000);
+  });
+
+  const picked = core.selectExamWords(scope, progress, { count: 25, now });
+  assert.equal(picked.length, 25);
+  const roles = picked.map(entry => entry.role);
+  assert.equal(roles.filter(role => role === "due").length, 10);
+  assert.equal(roles.filter(role => role === "new").length, 10);
+  // 新词上限 ceil(25*0.4)=10
+  assert.equal(roles.filter(role => role === "fill").length, 5);
+  assert.ok(new Set(picked.map(entry => entry.word)).size === 25);
+});
+
+test("selectExamWords pads repeats when scope is too small", () => {
+  const scope = [
+    { word: "a", zh: "一" },
+    { word: "b", zh: "二" }
+  ];
+  const picked = core.selectExamWords(scope, null, { count: 9 });
+  assert.equal(picked.length, 9);
+  assert.ok(picked.every(entry => entry.word === "a" || entry.word === "b"));
+});
+
+test("selectExamWords rotates least-seen words with review off", () => {
+  const scope = Array.from({ length: 6 }, (_, index) => ({
+    word: "word" + String.fromCharCode(97 + index),
+    zh: `字${index}`
+  }));
+  const now = 1733300000000;
+  let progress = { version: 1, words: {} };
+  // 后 3 个词已出现过一次
+  scope.slice(3).forEach(entry => {
+    progress = core.applyVocabResult(progress, entry.word, { correct: true, effect: "record" }, now);
+  });
+  const picked = core.selectExamWords(scope, progress, {
+    count: 3, review: false, now
+  });
+  assert.deepEqual(
+    picked.map(entry => entry.word).sort(),
+    ["worda", "wordb", "wordc"]
+  );
+});
+
+test("selectExamWords keeps translations unique within a round", () => {
+  const unique = [
+    { word: "big", zh: "大的" },
+    { word: "huge", zh: "巨大的" },
+    { word: "small", zh: "小的" },
+    { word: "tiny", zh: "极小的" }
+  ];
+  const picked = core.selectExamWords(unique, null, {
+    count: 3, requireTranslation: true
+  });
+  const translations = picked.map(entry => entry.zh);
+  assert.equal(new Set(translations).size, translations.length);
+
+  // 释义冲突的词顺延：big 与 large 同释义，large 被跳过
+  const conflicting = [
+    { word: "big", zh: "大的" },
+    { word: "large", zh: "大的" },
+    { word: "huge", zh: "巨大的" }
+  ];
+  const deferred = core.selectExamWords(conflicting, null, {
+    count: 4, requireTranslation: true
+  });
+  assert.ok(!deferred.some(entry => entry.word === "large"));
+  assert.deepEqual(
+    [...new Set(deferred.map(entry => entry.word))].sort(),
+    ["big", "huge"]
+  );
+});
+
+test("scoreKeyFor isolates exam buckets without touching defaults", () => {
+  const base = {
+    mode: "english", size: 4, timerMode: "countup",
+    difficulty: "normal", englishStyle: "en2zh"
+  };
+  const examConfig = core.normalizeEnglishConfig({ mode: "exam", list: "ket" });
+  const petConfig = core.normalizeEnglishConfig({ mode: "exam", list: "pet" });
+  assert.equal(
+    core.scoreKeyFor({ ...base, englishConfig: examConfig }),
+    "english_en2zh_4_countup_ket_normal"
+  );
+  assert.equal(
+    core.scoreKeyFor({ ...base, timerMode: "countdown", countdownSeconds: 60, englishConfig: petConfig }),
+    "english_en2zh_4_countdown_60_pet_normal"
+  );
+  // 默认模式键名不变
+  assert.equal(core.scoreKeyFor(base), "english_en2zh_4_countup_normal");
+  assert.equal(
+    core.scoreKeyFor({ ...base, mode: "number", englishConfig: examConfig }),
+    "number_4_countup_normal"
+  );
+  assert.equal(
+    core.scoreKeyFor({
+      ...base, englishStyle: "match", englishConfig: examConfig
+    }),
+    "english_4_countup_ket_normal"
+  );
+});
+
+test("calculateRoundPoints awards mastery bonus on completed rounds", () => {
+  const withMastery = core.calculateRoundPoints({
+    size: 4, stars: 3, errors: 0, timeout: false, newMastered: 3
+  });
+  assert.equal(withMastery.total, 20 + 20 + 10 + 9);
+  const item = withMastery.items.find(entry => entry.key === "mastered");
+  assert.deepEqual(item, { key: "mastered", label: "新掌握 ×3", points: 9 });
+
+  const timedOut = core.calculateRoundPoints({ size: 5, timeout: true, newMastered: 3 });
+  assert.equal(timedOut.total, 5);
+});
+
+test("exam mastery badges unlock through mastery rates", () => {
+  const first = core.applyRoundToGrowthProfile(
+    null,
+    { mode: "english", size: 4, stars: 3, errors: 0, timeout: false, maxCombo: 16 },
+    "2026-12-01"
+  );
+  assert.equal(first.newBadges.some(badge => badge.id === "ket_mastery_half"), false);
+
+  const second = core.applyRoundToGrowthProfile(
+    first.profile,
+    {
+      mode: "english", size: 4, stars: 2, errors: 1, timeout: false, maxCombo: 12,
+      examMasteryRates: { ket: 0.52, pet: 0.2 }
+    },
+    "2026-12-02"
+  );
+  assert.ok(second.newBadges.some(badge => badge.id === "ket_mastery_half"));
+
+  const third = core.applyRoundToGrowthProfile(
+    second.profile,
+    {
+      mode: "english", size: 4, stars: 3, errors: 0, timeout: false, maxCombo: 16,
+      examMasteryRates: { ket: 0.91, pet: 0.93 }
+    },
+    "2026-12-03"
+  );
+  const ids = third.newBadges.map(badge => badge.id);
+  assert.ok(ids.includes("ket_mastery_full"));
+  assert.ok(ids.includes("pet_mastery_full"));
+});
+
+test("generateEnglishRound uses preset entries without sampling", () => {
+  const preset = [
+    { word: "apple", zh: "苹果", icon: "🍎" },
+    { word: "ball", zh: "球", icon: "⚽" },
+    { word: "cat", zh: "猫", icon: "🐱" },
+    { word: "dog", zh: "狗", icon: "🐶" },
+    { word: "egg", zh: "蛋", icon: "🥚" },
+    { word: "fish", zh: "鱼", icon: "🐟" },
+    { word: "goat", zh: "山羊", icon: "🐐" },
+    { word: "hat", zh: "帽子", icon: "👒" },
+    { word: "ice", zh: "冰", icon: "🧊" }
+  ];
+  const en2zh = core.generateEnglishRound({
+    size: 3, difficulty: "easy", letterCase: "upper",
+    englishStyle: "en2zh", entries: [], pickedEntries: preset
+  });
+  assert.equal(en2zh.sequence.length, 9);
+  assert.ok(en2zh.sequence.every(value => value.endsWith("果") || value.length <= 4));
+  assert.ok(en2zh.targetLabels.every(label => preset.some(entry => entry.word === label.toLowerCase())));
+
+  const img = core.generateEnglishRound({
+    size: 3, difficulty: "normal", letterCase: "upper",
+    englishStyle: "img2en", entries: [], pickedEntries: preset
+  });
+  assert.equal(img.targetItems.length, 9);
+  assert.ok(img.targetItems.every(item => item.icon));
+  assert.equal(img.targetItems.filter(item => item.hint).length, 0);
+
+  const match = core.generateEnglishRound({
+    size: 3, difficulty: "easy", letterCase: "lower",
+    englishStyle: "match", entries: [], pickedEntries: preset
+  });
+  assert.equal(match.sequence.length, 9);
+  assert.ok(match.sequence.every(word => word === word.toLowerCase()));
+});
+
+test("built-in english level tables satisfy exam data rules", () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const vm = require("node:vm");
+  const sandbox = { window: {} };
+  vm.runInNewContext(
+    fs.readFileSync(path.join(__dirname, "..", "english-levels.js"), "utf8"),
+    sandbox,
+    { filename: "english-levels.js" }
+  );
+  const levels = sandbox.window.SCHULTE_ENGLISH_LEVELS;
+  assert.ok(Array.isArray(levels) && levels.length === 2);
+
+  const byId = new Map(levels.map(table => [table.id, table]));
+  assert.equal(levels.map(table => table.id).sort().join(","), "ket,pet");
+  const ket = byId.get("ket").words;
+  const pet = byId.get("pet").words;
+  // 数量下限
+  assert.ok(ket.length >= 1800, `KET words ${ket.length}`);
+  assert.ok(pet.length >= 1100, `PET words ${pet.length}`);
+  // 格式与长度
+  [...ket, ...pet].forEach(entry => {
+    assert.ok(core.EXAM_WORD_PATTERN.test(entry.word), `bad word ${entry.word}`);
+    assert.ok(entry.word.length <= 14, `too long ${entry.word}`);
+    assert.ok(!entry.word.includes(" "), `space in ${entry.word}`);
+    assert.ok(entry.zh, `missing zh for ${entry.word}`);
+  });
+  // 合并后词与释义唯一，两表不相交
+  const merged = core.mergeExamLevelTables(levels, "pet");
+  assert.equal(merged.length, ket.length + pet.length);
+  assert.equal(new Set(merged.map(entry => entry.word)).size, merged.length);
+  assert.equal(new Set(merged.map(entry => entry.zh)).size, merged.length);
+  // 图像标识唯一且每表有足够配图词
+  const icons = merged.filter(entry => entry.icon).map(entry => entry.icon);
+  assert.equal(new Set(icons).size, icons.length);
+  const ketIcons = ket.filter(entry => entry.icon).length;
+  const petIcons = pet.filter(entry => entry.icon).length;
+  assert.ok(ketIcons >= 280, `KET icons ${ketIcons}`);
+  assert.ok(petIcons >= 130, `PET icons ${petIcons}`);
+  // 全部词条能被 normalize 接受
+  assert.equal(core.mergeEnglishEntries({ all: merged }, []).length, merged.length);
 });

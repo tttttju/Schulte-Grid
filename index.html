@@ -57,6 +57,7 @@
             <button class="segmented-btn" role="tab" aria-selected="false" data-english-style="img2en">看图找词</button>
           </div>
           <p class="hint">看英找中：顶部显示英文，点击对应中文；看中找英：顶部显示中文，点击对应英文；看图找词：看图像，点击对应英文。</p>
+          <p id="examSummary" class="hint exam-summary is-hidden"></p>
         </div>
         <div id="chineseStyleConfig" class="form-group chinese-style-config is-hidden">
           <label>汉字玩法</label>
@@ -103,7 +104,7 @@
           </div>
           <div class="growth-meta">
             <span id="growthStreakPill" class="growth-pill">🔥 0 天</span>
-            <span id="growthBadgePill" class="growth-pill">🏅 0/8</span>
+            <span id="growthBadgePill" class="growth-pill">🏅 0/11</span>
             <span class="growth-chevron" aria-hidden="true">›</span>
           </div>
         </div>
@@ -150,6 +151,7 @@
           <p>用时：<span id="resultTime">00:00</span></p>
           <p>错误：<span id="resultErrors">0</span></p>
           <p class="result-stars-row">星星奖励：<span id="resultStars" class="result-stars" aria-label="3 颗星"></span></p>
+          <p id="resultVocabStats" class="result-vocab-stats is-hidden"></p>
         </div>
         <button id="playAgain" class="primary-btn">再玩一次</button>
         <div id="resultGrowth" class="result-growth">
@@ -264,6 +266,60 @@
             </div>
           </div>
         </div>
+        <div class="form-group english-config-group">
+          <label>英文词汇范围</label>
+          <div class="segmented english-mode-segmented" role="tablist" aria-label="英文词汇范围">
+            <button class="segmented-btn is-active" role="tab" aria-selected="true" data-english-config-mode="default">默认（跟随难度）</button>
+            <button class="segmented-btn" role="tab" aria-selected="false" data-english-config-mode="exam">考级词汇（KET / PET）</button>
+          </div>
+          <p class="hint">默认模式沿用当前词库与难度；考级模式按 KET / PET 词表选词，所有难度都出单词，成绩单独记录。</p>
+          <div id="englishExamPanel" class="math-custom-panel english-exam-panel is-hidden">
+            <div class="math-config-block">
+              <span class="math-config-label">考级词表</span>
+              <div class="math-op-row" role="group" aria-label="考级词表">
+                <button class="chip-btn is-active" type="button" data-exam-list="ket" aria-pressed="true">KET</button>
+                <button class="chip-btn" type="button" data-exam-list="pet" aria-pressed="false">PET（含 KET）</button>
+              </div>
+            </div>
+            <div class="math-config-block math-number-row">
+              <label for="examUnitFrom">起始单元</label>
+              <select id="examUnitFrom"></select>
+            </div>
+            <div class="math-config-block math-number-row">
+              <label for="examUnitTo">结束单元</label>
+              <select id="examUnitTo"></select>
+            </div>
+            <div class="exam-progress">
+              <div class="exam-progress-label">
+                <span>掌握进度</span>
+                <span id="examProgressText">已掌握 0 / 0（0%）</span>
+              </div>
+              <div class="exam-progress-track" role="img" aria-label="词汇掌握进度">
+                <div id="examProgressNew" class="exam-progress-seg is-new"></div>
+                <div id="examProgressLearning" class="exam-progress-seg is-learning"></div>
+                <div id="examProgressMastered" class="exam-progress-seg is-mastered"></div>
+              </div>
+              <p class="hint" id="examProgressLegend">未学 0 · 学习中 0 · 已掌握 0</p>
+            </div>
+            <div class="math-toggle-row">
+              <span>智能复习</span>
+              <label class="switch">
+                <input id="examReview" type="checkbox" checked />
+                <span class="slider"></span>
+              </label>
+              <p class="hint exam-review-hint">开启后优先安排到期复习词与新词；关闭后按单元顺序轮换出现次数最少的词。</p>
+            </div>
+            <div class="math-preview">
+              <div class="math-preview-head">
+                <span>例词预览</span>
+                <button id="examPreviewRefresh" class="ghost-btn small" type="button">换一批</button>
+              </div>
+              <div id="examPreview" class="math-preview-list"></div>
+            </div>
+            <p class="hint math-status" id="examConfigStatus" aria-live="polite"></p>
+            <button id="resetVocab" class="ghost-btn danger full-width" type="button">重置词汇进度</button>
+          </div>
+        </div>
         <div class="form-group">
           <label>英文大小写</label>
           <select id="caseSelect">
@@ -342,6 +398,7 @@
   <canvas id="fxCanvas" aria-hidden="true"></canvas>
 
   <script src="words.js"></script>
+  <script src="english-levels.js"></script>
   <script src="word-icons.js"></script>
   <script src="core.js"></script>
   <script src="fx.js"></script>

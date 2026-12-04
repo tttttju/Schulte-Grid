@@ -730,6 +730,16 @@ body.fx-off #ambientBg::after {
   font-size: clamp(10px, 1.4vw, 17px);
 }
 
+/* 11–14 个字母的超长考级词再降一档字号，避免溢出格子 */
+.grid button.extra-long-text {
+  font-size: clamp(9px, 1.2vw, 15px);
+  letter-spacing: -0.01em;
+}
+
+.grid button.english-cell.extra-long-text {
+  font-size: clamp(8px, 1.1vw, 14px);
+}
+
 .grid button.zh-text {
   font-size: clamp(18px, 2.4vw, 28px);
 }
@@ -1131,6 +1141,75 @@ textarea {
   padding: 7px 10px;
   border-radius: 10px;
   background: var(--segment-bg);
+}
+
+/* ---------- 英文考级词汇 ---------- */
+
+.exam-summary {
+  color: var(--primary);
+  font-weight: 600;
+}
+
+.exam-summary.is-hidden {
+  display: none;
+}
+
+.english-exam-panel .exam-review-hint {
+  flex-basis: 100%;
+}
+
+.exam-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.exam-progress-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.exam-progress-label span:last-child {
+  color: var(--text);
+}
+
+.exam-progress-track {
+  display: flex;
+  height: 12px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--progress-track);
+}
+
+.exam-progress-seg {
+  width: 0;
+  transition: width 0.3s ease;
+}
+
+.exam-progress-seg.is-new {
+  background: rgba(148, 163, 184, 0.55);
+}
+
+.exam-progress-seg.is-learning {
+  background: var(--star-fill);
+}
+
+.exam-progress-seg.is-mastered {
+  background: var(--success);
+}
+
+.result-vocab-stats {
+  font-weight: 600;
+  color: var(--success);
+}
+
+.result-vocab-stats.is-hidden {
+  display: none;
 }
 
 /* ---------- 成长与徽章 ---------- */
@@ -1764,6 +1843,11 @@ body.fx-off .primary-btn::after {
   .grid.grid-5 button.english-cell.long-text {
     font-size: clamp(8px, 1.05vw, 13px);
     letter-spacing: -0.01em;
+  }
+
+  .grid.grid-5 button.english-cell.extra-long-text {
+    font-size: clamp(7px, 0.95vw, 12px);
+    letter-spacing: -0.02em;
   }
 }
 
