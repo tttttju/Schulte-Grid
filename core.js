@@ -905,6 +905,291 @@
     return `${modePart}_${size}_${timerMode}_${bucket}`;
   }
 
+  const GROWTH_LEVELS = [
+    { level: 1, title: "专注萌芽", icon: "🌱", minPoints: 0 },
+    { level: 2, title: "观察新星", icon: "⭐", minPoints: 60 },
+    { level: 3, title: "速视小将", icon: "⚡", minPoints: 160 },
+    { level: 4, title: "闪电解谜手", icon: "🧩", minPoints: 320 },
+    { level: 5, title: "节奏大师", icon: "🎵", minPoints: 550 },
+    { level: 6, title: "专注达人", icon: "🎯", minPoints: 850 },
+    { level: 7, title: "星际领航员", icon: "🚀", minPoints: 1250 },
+    { level: 8, title: "舒尔特大师", icon: "🏆", minPoints: 1750 },
+    { level: 9, title: "传奇守护者", icon: "👑", minPoints: 2350 }
+  ];
+
+  const GROWTH_EXTRA_LEVEL_STEP = 600;
+  const VALID_GROWTH_MODES = ["number", "math", "english", "chinese"];
+
+  const GROWTH_BADGES = [
+    { id: "first_win", name: "初次启程", icon: "🚩", desc: "完成第 1 局练习" },
+    { id: "zero_error", name: "零失误小能手", icon: "💎", desc: "单局 0 错误通关" },
+    { id: "ten_three_stars", name: "三星达人", icon: "🌟", desc: "累计获得 10 次三星" },
+    { id: "full_combo", name: "全连大师", icon: "🔥", desc: "4×4 或 5×5 全连 0 错误通关" },
+    { id: "all_modes", name: "全能探索家", icon: "🧭", desc: "数字、数学、英文、汉字各通关 1 次" },
+    { id: "grid_5x5", name: "大网格挑战者", icon: "🏔️", desc: "通关 5×5 网格" },
+    { id: "streak_3", name: "三日坚持", icon: "📅", desc: "连续 3 天完成练习" },
+    { id: "streak_7", name: "七日之星", icon: "🏅", desc: "连续 7 天完成练习" }
+  ];
+
+  function formatLocalDateKey(input = new Date()) {
+    if (typeof input === "string" && /^\d{4}-\d{2}-\d{2}$/.test(input)) {
+      return input;
+    }
+    const date = input instanceof Date ? input : new Date(input);
+    if (Number.isNaN(date.getTime())) {
+      return formatLocalDateKey(new Date());
+    }
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, "0");
+    const day = String(date.getDate()).padStart(2, "0");
+    return `${year}-${month}-${day}`;
+  }
+
+  function parseDateKeyToUtcMs(key) {
+    if (typeof key !== "string") return null;
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(key);
+    if (!match) return null;
+    const year = Number(match[1]);
+    const month = Number(match[2]);
+    const day = Number(match[3]);
+    const ms = Date.UTC(year, month - 1, day);
+    const check = new Date(ms);
+    if (
+      check.getUTCFullYear() !== year
+      || check.getUTCMonth() + 1 !== month
+      || check.getUTCDate() !== day
+    ) {
+      return null;
+    }
+    return ms;
+  }
+
+  function dayDiffBetweenDateKeys(prevKey, nextKey) {
+    const prevMs = parseDateKeyToUtcMs(prevKey);
+    const nextMs = parseDateKeyToUtcMs(nextKey);
+    if (prevMs === null || nextMs === null) return null;
+    return Math.round((nextMs - prevMs) / 86400000);
+  }
+
+  function normalizeGrowthProfile(raw) {
+    const src = raw && typeof raw === "object" ? raw : {};
+    const validBadgeIds = new Set(GROWTH_BADGES.map(badge => badge.id));
+    const toNonNegativeInt = (value) => {
+      const num = Number(value);
+      return Number.isFinite(num) && num > 0 ? Math.floor(num) : 0;
+    };
+    const modesPlayed = Array.isArray(src.modesPlayed)
+      ? Array.from(new Set(src.modesPlayed.filter(mode => VALID_GROWTH_MODES.includes(mode))))
+      : [];
+    const badges = Array.isArray(src.badges)
+      ? Array.from(new Set(src.badges.filter(id => validBadgeIds.has(id))))
+      : [];
+    const lastPlayDate = parseDateKeyToUtcMs(src.lastPlayDate) !== null ? src.lastPlayDate : null;
+    return {
+      version: 1,
+      totalPoints: toNonNegativeInt(src.totalPoints),
+      totalStars: toNonNegativeInt(src.totalStars),
+      totalRounds: toNonNegativeInt(src.totalRounds),
+      completedRounds: toNonNegativeInt(src.completedRounds),
+      perfectRounds: toNonNegativeInt(src.perfectRounds),
+      threeStarRounds: toNonNegativeInt(src.threeStarRounds),
+      modesPlayed,
+      streakDays: lastPlayDate ? toNonNegativeInt(src.streakDays) : 0,
+      lastPlayDate,
+      badges
+    };
+  }
+
+  function calculateRoundPoints({
+    size = 4,
+    stars = 0,
+    errors = 0,
+    timeout = false,
+    isNewBest = false,
+    isDailyFirst = false
+  } = {}) {
+    const items = [];
+    if (timeout) {
+      items.push({ key: "encourage", label: "坚持鼓励", points: 5 });
+      return { total: 5, items };
+    }
+    const safeSize = Number(size) || 4;
+    const basePoints = safeSize <= 3 ? 10 : safeSize === 4 ? 20 : 35;
+    items.push({ key: "base", label: "完成", points: basePoints });
+
+    const safeStars = Math.max(0, Math.min(3, Math.floor(Number(stars) || 0)));
+    const starPoints = safeStars === 3 ? 20 : safeStars === 2 ? 12 : safeStars === 1 ? 5 : 0;
+    if (starPoints > 0) {
+      items.push({ key: "stars", label: `${safeStars} 星`, points: starPoints });
+    }
+    if (Number(errors) === 0) {
+      items.push({ key: "perfect", label: "零失误", points: 10 });
+    }
+    if (isNewBest) {
+      items.push({ key: "record", label: "新纪录", points: 15 });
+    }
+    if (isDailyFirst) {
+      items.push({ key: "daily", label: "每日首局", points: 15 });
+    }
+    const total = items.reduce((sum, item) => sum + item.points, 0);
+    return { total, items };
+  }
+
+  function getLevelInfo(totalPoints = 0) {
+    const safePoints = Number.isFinite(Number(totalPoints)) && Number(totalPoints) > 0
+      ? Math.floor(Number(totalPoints))
+      : 0;
+    const lastDefined = GROWTH_LEVELS[GROWTH_LEVELS.length - 1];
+    if (safePoints >= lastDefined.minPoints) {
+      const extraLevels = Math.floor((safePoints - lastDefined.minPoints) / GROWTH_EXTRA_LEVEL_STEP);
+      const currentLevelMin = lastDefined.minPoints + extraLevels * GROWTH_EXTRA_LEVEL_STEP;
+      const nextLevelMin = currentLevelMin + GROWTH_EXTRA_LEVEL_STEP;
+      const pointsIntoLevel = safePoints - currentLevelMin;
+      return {
+        level: lastDefined.level + extraLevels,
+        title: lastDefined.title,
+        icon: lastDefined.icon,
+        totalPoints: safePoints,
+        currentLevelMin,
+        nextLevelMin,
+        pointsIntoLevel,
+        pointsForNextLevel: GROWTH_EXTRA_LEVEL_STEP,
+        pointsToNext: nextLevelMin - safePoints,
+        progress: pointsIntoLevel / GROWTH_EXTRA_LEVEL_STEP
+      };
+    }
+
+    let current = GROWTH_LEVELS[0];
+    let next = GROWTH_LEVELS[1];
+    for (let index = 0; index < GROWTH_LEVELS.length - 1; index++) {
+      if (safePoints >= GROWTH_LEVELS[index].minPoints && safePoints < GROWTH_LEVELS[index + 1].minPoints) {
+        current = GROWTH_LEVELS[index];
+        next = GROWTH_LEVELS[index + 1];
+        break;
+      }
+    }
+    const span = next.minPoints - current.minPoints;
+    const pointsIntoLevel = safePoints - current.minPoints;
+    return {
+      level: current.level,
+      title: current.title,
+      icon: current.icon,
+      totalPoints: safePoints,
+      currentLevelMin: current.minPoints,
+      nextLevelMin: next.minPoints,
+      pointsIntoLevel,
+      pointsForNextLevel: span,
+      pointsToNext: next.minPoints - safePoints,
+      progress: span > 0 ? pointsIntoLevel / span : 1
+    };
+  }
+
+  function updateStreak(profile, todayKey = formatLocalDateKey()) {
+    const normalized = normalizeGrowthProfile(profile);
+    const safeToday = formatLocalDateKey(todayKey);
+    if (!normalized.lastPlayDate) {
+      return { streakDays: 1, lastPlayDate: safeToday, isDailyFirst: true };
+    }
+    const diff = dayDiffBetweenDateKeys(normalized.lastPlayDate, safeToday);
+    if (diff === 0) {
+      return {
+        streakDays: Math.max(1, normalized.streakDays),
+        lastPlayDate: safeToday,
+        isDailyFirst: false
+      };
+    }
+    if (diff === 1) {
+      return {
+        streakDays: Math.max(1, normalized.streakDays) + 1,
+        lastPlayDate: safeToday,
+        isDailyFirst: true
+      };
+    }
+    if (diff !== null && diff > 1) {
+      return { streakDays: 1, lastPlayDate: safeToday, isDailyFirst: true };
+    }
+    return {
+      streakDays: normalized.streakDays,
+      lastPlayDate: normalized.lastPlayDate,
+      isDailyFirst: false
+    };
+  }
+
+  function applyRoundToGrowthProfile(profile, round = {}, todayKey = formatLocalDateKey()) {
+    const base = normalizeGrowthProfile(profile);
+    const timeout = Boolean(round.timeout);
+    const size = Number(round.size) || 4;
+    const errors = Math.max(0, Math.floor(Number(round.errors) || 0));
+    const stars = timeout ? 0 : Math.max(0, Math.min(3, Math.floor(Number(round.stars) || 0)));
+    const isNewBest = !timeout && Boolean(round.isNewBest);
+    const maxCombo = Math.max(0, Math.floor(Number(round.maxCombo) || 0));
+    const mode = round.mode;
+
+    const levelBefore = getLevelInfo(base.totalPoints);
+    const streakUpdate = timeout
+      ? { streakDays: base.streakDays, lastPlayDate: base.lastPlayDate, isDailyFirst: false }
+      : updateStreak(base, todayKey);
+
+    const reward = calculateRoundPoints({
+      size,
+      stars,
+      errors,
+      timeout,
+      isNewBest,
+      isDailyFirst: streakUpdate.isDailyFirst
+    });
+
+    const modesPlayed = base.modesPlayed.slice();
+    if (!timeout && VALID_GROWTH_MODES.includes(mode) && !modesPlayed.includes(mode)) {
+      modesPlayed.push(mode);
+    }
+
+    const nextProfile = {
+      version: 1,
+      totalPoints: base.totalPoints + reward.total,
+      totalStars: base.totalStars + stars,
+      totalRounds: base.totalRounds + 1,
+      completedRounds: base.completedRounds + (timeout ? 0 : 1),
+      perfectRounds: base.perfectRounds + (!timeout && errors === 0 ? 1 : 0),
+      threeStarRounds: base.threeStarRounds + (!timeout && stars >= 3 ? 1 : 0),
+      modesPlayed,
+      streakDays: streakUpdate.streakDays,
+      lastPlayDate: streakUpdate.lastPlayDate,
+      badges: base.badges.slice()
+    };
+
+    const existingBadges = new Set(nextProfile.badges);
+    const unlockedNow = [];
+    const conditions = {
+      first_win: nextProfile.completedRounds >= 1,
+      zero_error: nextProfile.perfectRounds >= 1,
+      ten_three_stars: nextProfile.threeStarRounds >= 10,
+      full_combo: !timeout && errors === 0 && size >= 4 && maxCombo >= size * size,
+      all_modes: VALID_GROWTH_MODES.every(item => nextProfile.modesPlayed.includes(item)),
+      grid_5x5: !timeout && size >= 5,
+      streak_3: nextProfile.streakDays >= 3,
+      streak_7: nextProfile.streakDays >= 7
+    };
+
+    GROWTH_BADGES.forEach(badge => {
+      if (!existingBadges.has(badge.id) && conditions[badge.id]) {
+        nextProfile.badges.push(badge.id);
+        existingBadges.add(badge.id);
+        unlockedNow.push(badge);
+      }
+    });
+
+    const levelAfter = getLevelInfo(nextProfile.totalPoints);
+    return {
+      profile: nextProfile,
+      reward,
+      levelBefore,
+      levelAfter,
+      leveledUp: levelAfter.level > levelBefore.level,
+      newBadges: unlockedNow
+    };
+  }
+
   const api = {
     ERROR_PENALTY_SECONDS,
     DIFFICULTY_LABEL,
@@ -915,6 +1200,8 @@
     MATH_PRESETS,
     ENGLISH_STYLES,
     CHINESE_STYLES,
+    GROWTH_LEVELS,
+    GROWTH_BADGES,
     clampCountdownSeconds,
     normalizeTheme,
     normalizeMathConfig,
@@ -940,7 +1227,13 @@
     formatTime,
     elapsedMilliseconds,
     calculateStars,
-    scoreKeyFor
+    scoreKeyFor,
+    formatLocalDateKey,
+    normalizeGrowthProfile,
+    calculateRoundPoints,
+    getLevelInfo,
+    updateStreak,
+    applyRoundToGrowthProfile
   };
 
   if (typeof module !== "undefined" && module.exports) {

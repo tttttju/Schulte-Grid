@@ -763,3 +763,177 @@ test("calculateStars applies time, error, difficulty, and math multipliers", () 
   assert.equal(core.calculateStars({ time: 65, errors: 0, size: 4, difficulty: "normal", mode: "math" }), "★★★");
   assert.equal(core.calculateStars({ time: 65, errors: 0, size: 4, difficulty: "normal", mode: "number" }), "★★☆");
 });
+
+test("normalizeGrowthProfile sanitizes missing and corrupted data", () => {
+  assert.deepEqual(core.normalizeGrowthProfile(null), {
+    version: 1,
+    totalPoints: 0,
+    totalStars: 0,
+    totalRounds: 0,
+    completedRounds: 0,
+    perfectRounds: 0,
+    threeStarRounds: 0,
+    modesPlayed: [],
+    streakDays: 0,
+    lastPlayDate: null,
+    badges: []
+  });
+
+  const normalized = core.normalizeGrowthProfile({
+    totalPoints: -50,
+    totalStars: 12.8,
+    modesPlayed: ["number", "invalid", "number", "math"],
+    badges: ["first_win", "unknown", "first_win"],
+    streakDays: 4,
+    lastPlayDate: "2026-02-30"
+  });
+  assert.equal(normalized.totalPoints, 0);
+  assert.equal(normalized.totalStars, 12);
+  assert.deepEqual(normalized.modesPlayed, ["number", "math"]);
+  assert.deepEqual(normalized.badges, ["first_win"]);
+  assert.equal(normalized.lastPlayDate, null);
+  assert.equal(normalized.streakDays, 0);
+});
+
+test("calculateRoundPoints scores grid size, stars, bonuses, and timeouts", () => {
+  const full = core.calculateRoundPoints({
+    size: 4,
+    stars: 3,
+    errors: 0,
+    timeout: false,
+    isNewBest: true,
+    isDailyFirst: true
+  });
+  // 20 (4x4) + 20 (3 stars) + 10 (zero error) + 15 (new best) + 15 (daily first) = 80
+  assert.equal(full.total, 80);
+  assert.equal(full.items.length, 5);
+
+  const smallWithErrors = core.calculateRoundPoints({
+    size: 3,
+    stars: 1,
+    errors: 2,
+    timeout: false,
+    isNewBest: false,
+    isDailyFirst: false
+  });
+  // 10 (3x3) + 5 (1 star) = 15
+  assert.equal(smallWithErrors.total, 15);
+
+  const big = core.calculateRoundPoints({
+    size: 5,
+    stars: 2,
+    errors: 1,
+    timeout: false,
+    isNewBest: false,
+    isDailyFirst: false
+  });
+  // 35 (5x5) + 12 (2 stars) = 47
+  assert.equal(big.total, 47);
+
+  const timedOut = core.calculateRoundPoints({
+    size: 5,
+    stars: 3,
+    errors: 0,
+    timeout: true,
+    isNewBest: true,
+    isDailyFirst: true
+  });
+  assert.equal(timedOut.total, 5);
+  assert.deepEqual(timedOut.items, [{ key: "encourage", label: "坚持鼓励", points: 5 }]);
+});
+
+test("getLevelInfo computes level thresholds and scales beyond Lv.9", () => {
+  const lv1 = core.getLevelInfo(0);
+  assert.equal(lv1.level, 1);
+  assert.equal(lv1.pointsToNext, 60);
+  assert.equal(lv1.progress, 0);
+
+  const lv2 = core.getLevelInfo(60);
+  assert.equal(lv2.level, 2);
+  assert.equal(lv2.pointsIntoLevel, 0);
+  assert.equal(lv2.pointsToNext, 100);
+
+  const lv9 = core.getLevelInfo(2350);
+  assert.equal(lv9.level, 9);
+  assert.equal(lv9.pointsToNext, 600);
+
+  const lv11 = core.getLevelInfo(2350 + 600 * 2 + 150);
+  assert.equal(lv11.level, 11);
+  assert.equal(lv11.pointsIntoLevel, 150);
+  assert.equal(lv11.pointsToNext, 450);
+});
+
+test("updateStreak handles first play, same day, consecutive day, gaps, and clock rollback", () => {
+  const day1 = core.updateStreak(null, "2026-12-01");
+  assert.deepEqual(day1, { streakDays: 1, lastPlayDate: "2026-12-01", isDailyFirst: true });
+
+  const sameDay = core.updateStreak({ streakDays: 2, lastPlayDate: "2026-12-01" }, "2026-12-01");
+  assert.deepEqual(sameDay, { streakDays: 2, lastPlayDate: "2026-12-01", isDailyFirst: false });
+
+  const nextDay = core.updateStreak({ streakDays: 2, lastPlayDate: "2026-12-01" }, "2026-12-02");
+  assert.deepEqual(nextDay, { streakDays: 3, lastPlayDate: "2026-12-02", isDailyFirst: true });
+
+  const afterGap = core.updateStreak({ streakDays: 5, lastPlayDate: "2026-12-01" }, "2026-12-04");
+  assert.deepEqual(afterGap, { streakDays: 1, lastPlayDate: "2026-12-04", isDailyFirst: true });
+
+  const rollback = core.updateStreak({ streakDays: 3, lastPlayDate: "2026-12-04" }, "2026-12-03");
+  assert.deepEqual(rollback, { streakDays: 3, lastPlayDate: "2026-12-04", isDailyFirst: false });
+});
+
+test("applyRoundToGrowthProfile awards XP, detects level-up, and unlocks badges once", () => {
+  const first = core.applyRoundToGrowthProfile(
+    null,
+    { mode: "number", size: 4, stars: 3, errors: 0, timeout: false, isNewBest: true, maxCombo: 16 },
+    "2026-12-01"
+  );
+  assert.equal(first.reward.total, 80);
+  assert.equal(first.leveledUp, true);
+  assert.equal(first.levelBefore.level, 1);
+  assert.equal(first.levelAfter.level, 2);
+  assert.deepEqual(
+    first.newBadges.map(b => b.id),
+    ["first_win", "zero_error", "full_combo"]
+  );
+
+  // Timeout round gives encouragement XP without incrementing completedRounds or streak
+  const timedOut = core.applyRoundToGrowthProfile(
+    first.profile,
+    { mode: "math", size: 5, stars: 0, errors: 3, timeout: true, isNewBest: false, maxCombo: 2 },
+    "2026-12-02"
+  );
+  assert.equal(timedOut.reward.total, 5);
+  assert.equal(timedOut.profile.completedRounds, 1);
+  assert.equal(timedOut.profile.streakDays, 1);
+  assert.equal(timedOut.newBadges.length, 0);
+
+  // Playing remaining modes and 5x5 across consecutive days unlocks all_modes, grid_5x5, streak_3, streak_7, ten_three_stars
+  let profile = timedOut.profile;
+  const modes = ["math", "english", "chinese"];
+  modes.forEach((mode, index) => {
+    const res = core.applyRoundToGrowthProfile(
+      profile,
+      { mode, size: mode === "chinese" ? 5 : 4, stars: 3, errors: 0, timeout: false, isNewBest: false, maxCombo: 25 },
+      `2026-12-0${index + 2}`
+    );
+    profile = res.profile;
+  });
+  assert.ok(profile.badges.includes("all_modes"));
+  assert.ok(profile.badges.includes("grid_5x5"));
+  assert.ok(profile.badges.includes("streak_3"));
+  assert.equal(profile.streakDays, 4);
+
+  // Complete 6 more 3-star rounds across days 5..7 to reach 10 three-star rounds and 7-day streak
+  const dates = ["2026-12-05", "2026-12-06", "2026-12-07", "2026-12-07", "2026-12-07", "2026-12-07"];
+  dates.forEach(date => {
+    profile = core.applyRoundToGrowthProfile(
+      profile,
+      { mode: "number", size: 3, stars: 3, errors: 0, timeout: false, isNewBest: false, maxCombo: 9 },
+      date
+    ).profile;
+  });
+  assert.equal(profile.threeStarRounds, 10);
+  assert.equal(profile.streakDays, 7);
+  assert.ok(profile.badges.includes("ten_three_stars"));
+  assert.ok(profile.badges.includes("streak_7"));
+  assert.equal(profile.badges.length, core.GROWTH_BADGES.length);
+});
