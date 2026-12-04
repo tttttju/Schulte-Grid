@@ -566,23 +566,26 @@ test("default math difficulties still generate exact expressions", () => {
   }
 });
 
-test("every legal operation combination generates valid expressions", () => {
+test("custom math boards honor the number cap and enabled operations", () => {
   const allOps = core.MATH_OPS;
-  for (let mask = 1; mask < (1 << allOps.length); mask++) {
-    const ops = allOps.filter((_, index) => mask & (1 << index));
-    const config = core.normalizeMathConfig({
-      mode: "custom",
-      ops,
-      maxNumber: 20,
-      allowParentheses: true,
-      allowDecimal: true
-    });
-    for (let value = 1; value <= 25; value++) {
-      for (let trial = 0; trial < 5; trial++) {
-        const expr = core.mathExpressionFor(value, "easy", Math.random, config);
-        assert.ok(expr && expr.length > 0, `empty for ops=${ops.join("+")} value=${value}`);
-        assertExpressionValue(expr, value, `ops=${ops.join("+")}`);
-      }
+  for (const maxNumber of core.MATH_MAX_NUMBERS) {
+    for (let mask = 1; mask < (1 << allOps.length); mask++) {
+      const ops = allOps.filter((_, index) => mask & (1 << index));
+      const config = { mode: "custom", ops, maxNumber, allowParentheses: true, allowDecimal: true };
+      const round = core.generateMathRound({ size: 5, mathConfig: config });
+      assert.ok(round.sequence.length > 0 && round.sequence.length <= 25);
+      assert.equal(new Set(round.sequence).size, round.sequence.length);
+      assert.equal(round.targetLabels.length, round.sequence.length);
+      round.targetLabels.forEach((label, index) => {
+        const expression = label.replace(" = ?", "");
+        assertExpressionValue(expression, round.sequence[index], ops.join("+"));
+        assert.ok(round.sequence[index] <= maxNumber);
+        assert.ok(expression.match(/\d+(?:\.\d+)?/g).every(value => Number(value) <= maxNumber));
+        if (!ops.includes("mixed")) {
+          const operators = { "+": "add", "-": "sub", "×": "mul", "÷": "div" };
+          assert.ok(ops.includes(operators[expression.split(" ")[1]]), expression);
+        }
+      });
     }
   }
 });
@@ -634,35 +637,21 @@ test("normalizeMathConfig normalizes invalid custom settings", () => {
   });
 });
 
-test("math presets generate valid expressions for all target values", () => {
+test("math presets fill a 3×3 board", () => {
   assert.equal(core.MATH_PRESETS.length, 4);
   for (const preset of core.MATH_PRESETS) {
-    const config = core.normalizeMathConfig({ mode: "custom", ...preset.config });
-    for (let value = 1; value <= 25; value++) {
-      for (let trial = 0; trial < 20; trial++) {
-        const expr = core.mathExpressionFor(value, "normal", Math.random, config);
-        assert.ok(expr && expr.length > 0, `empty expression for ${preset.id} value=${value}`);
-        assertExpressionValue(expr, value, preset.id);
-      }
-    }
+    const round = core.generateMathRound({ size: 3, mathConfig: { mode: "custom", ...preset.config } });
+    assert.equal(round.sequence.length, 9, preset.id);
   }
 });
 
-test("single-operation custom configs fall back safely", () => {
-  const configs = [
-    core.normalizeMathConfig({ mode: "custom", ops: ["mul"], maxNumber: 10 }),
-    core.normalizeMathConfig({ mode: "custom", ops: ["div"], maxNumber: 10 }),
-    core.normalizeMathConfig({ mode: "custom", ops: ["mul"], maxNumber: 200 })
-  ];
-  for (const config of configs) {
-    for (let value = 1; value <= 25; value++) {
-      for (let trial = 0; trial < 10; trial++) {
-        const expr = core.mathExpressionFor(value, "normal", Math.random, config);
-        assert.ok(expr && expr.length > 0);
-        assertExpressionValue(expr, value, `ops=${config.ops.join("+")}`);
-      }
-    }
-  }
+test("restricted math uses a short board when legal answers run out", () => {
+  const mathConfig = { mode: "custom", ops: ["mul"], maxNumber: 10 };
+  const round = core.generateMathRound({ size: 5, mathConfig });
+  assert.deepEqual([...round.sequence].sort((a, b) => a - b), [4, 6, 8, 9, 10]);
+  assert.ok(round.targetLabels.every(label => label.includes(" × ")));
+  assert.equal(core.mathExpressionFor(7, "normal", Math.random, mathConfig), null);
+  assert.equal(core.mathExpressionFor(25, "normal", Math.random, mathConfig), null);
 });
 
 test("parentheses and decimal configs stay exact and well formed", () => {
@@ -733,11 +722,11 @@ test("scoreKeyFor isolates custom math buckets", () => {
 
 test("buildTargetLabels uses custom math rules when provided", () => {
   const config = core.normalizeMathConfig({ mode: "custom", ops: ["add"], maxNumber: 20 });
-  const labels = core.buildTargetLabels([1, 2, 3, 12], "math", "normal", Math.random, config);
+  const labels = core.buildTargetLabels([2, 3, 5, 12], "math", "normal", Math.random, config);
   assert.equal(labels.length, 4);
   labels.forEach((label, index) => {
     assert.match(label, / = \?$/);
-    assertExpressionValue(label.replace(" = ?", ""), [1, 2, 3, 12][index], "buildTargetLabels");
+    assertExpressionValue(label.replace(" = ?", ""), [2, 3, 5, 12][index], "buildTargetLabels");
   });
 });
 
