@@ -17,7 +17,7 @@
 <body>
   <div id="ambientBg" aria-hidden="true"></div>
   <header class="app-header">
-    <h1>舒尔特方格</h1>
+    <h1><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>舒尔特方格</h1>
     <button id="parentAccess" class="parent-access" aria-label="家长入口（长按 3 秒）">
       <svg class="parent-lock" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
         <rect x="4.5" y="10" width="15" height="10.5" rx="2.5"></rect>
@@ -29,38 +29,23 @@
 
   <main class="app">
     <section id="homeView" class="view view-active">
-      <button id="growthBanner" class="card growth-banner" type="button" aria-label="查看成长与徽章">
-        <div class="growth-banner-top">
-          <div class="growth-identity">
-            <span id="growthIcon" class="growth-icon" aria-hidden="true">🌱</span>
-            <div class="growth-title-wrap">
-              <div class="growth-level-row">
-                <span id="growthLevel" class="growth-level-badge">Lv.1</span>
-                <strong id="growthTitle" class="growth-title">专注萌芽</strong>
-              </div>
-              <span id="growthXpText" class="growth-xp-sub">0 / 60 XP</span>
-            </div>
-          </div>
-          <div class="growth-meta">
-            <span id="growthStreakPill" class="growth-pill">🔥 0 天</span>
-            <span id="growthBadgePill" class="growth-pill">🏅 0/8</span>
-            <span class="growth-chevron" aria-hidden="true">›</span>
-          </div>
+      <section class="lesson-cover" aria-labelledby="lessonTitle">
+        <div class="cover-copy">
+          <h2 id="lessonTitle">数字训练</h2>
+          <p id="lessonHint">跟随目标，依次找到对应的数字。</p>
         </div>
-        <div class="growth-progress-track" aria-hidden="true">
-          <div id="growthXpFill" class="growth-progress-fill"></div>
+        <div class="cover-art" aria-hidden="true">
+          <div class="cover-grid" id="lessonSample"><b>8</b><b>3</b><b>6</b><b>4</b><b>1</b><b>9</b><b>2</b><b>7</b><b>5</b></div>
         </div>
-      </button>
-
-      <div class="card">
-        <h2>开始游戏</h2>
+      </section>
+      <div class="card training-panel">
+        <h2>训练设置</h2>
         <div class="form-group">
-          <label>选择模式</label>
-          <div class="segmented" role="tablist" aria-label="选择模式">
-            <button class="segmented-btn is-active" role="tab" aria-selected="true" data-mode="number">数字模式</button>
-            <button class="segmented-btn" role="tab" aria-selected="false" data-mode="math">数学模式</button>
-            <button class="segmented-btn" role="tab" aria-selected="false" data-mode="english">英文模式</button>
-            <button class="segmented-btn" role="tab" aria-selected="false" data-mode="chinese">汉字模式</button>
+          <div class="segmented mode-picker" role="tablist" aria-label="选择模式">
+            <button class="segmented-btn is-active" role="tab" aria-selected="true" data-mode="number"><span class="mode-sample" aria-hidden="true"><i>2</i><i>4</i><i>3</i><i>1</i></span>数字</button>
+            <button class="segmented-btn" role="tab" aria-selected="false" data-mode="math"><span class="mode-sample" aria-hidden="true"><i>3</i><i>+</i><i>2</i><i>=</i></span>数学</button>
+            <button class="segmented-btn" role="tab" aria-selected="false" data-mode="english"><span class="mode-sample" aria-hidden="true"><i>b</i><i>o</i><i>o</i><i>k</i></span>英文</button>
+            <button class="segmented-btn" role="tab" aria-selected="false" data-mode="chinese"><span class="mode-sample" aria-hidden="true"><i>山</i><i>水</i><i>日</i><i>月</i></span>汉字</button>
           </div>
         </div>
         <div id="englishStyleConfig" class="form-group english-style-config is-hidden">
@@ -101,10 +86,33 @@
             <input id="countdownSeconds" type="number" min="10" max="300" value="60" />
           </div>
         </div>
-        <button id="startGame" class="primary-btn">开始</button>
+        <button id="startGame" class="primary-btn">开始数字训练</button>
       </div>
 
-      <div class="card">
+      <button id="growthBanner" class="card growth-banner" type="button" aria-label="查看成长与徽章">
+        <div class="growth-banner-top">
+          <div class="growth-identity">
+            <span id="growthIcon" class="growth-icon" aria-hidden="true">🌱</span>
+            <div class="growth-title-wrap">
+              <div class="growth-level-row">
+                <span id="growthLevel" class="growth-level-badge">Lv.1</span>
+                <strong id="growthTitle" class="growth-title">专注萌芽</strong>
+              </div>
+              <span id="growthXpText" class="growth-xp-sub">0 / 60 XP</span>
+            </div>
+          </div>
+          <div class="growth-meta">
+            <span id="growthStreakPill" class="growth-pill">🔥 0 天</span>
+            <span id="growthBadgePill" class="growth-pill">🏅 0/8</span>
+            <span class="growth-chevron" aria-hidden="true">›</span>
+          </div>
+        </div>
+        <div class="growth-progress-track" aria-hidden="true">
+          <div id="growthXpFill" class="growth-progress-fill"></div>
+        </div>
+      </button>
+
+      <div class="card score-panel">
         <h2>最佳成绩</h2>
         <div id="bestStats" class="stats-grid"></div>
       </div>
@@ -136,13 +144,14 @@
       <div class="card">
         <div class="result-heading">
           <h2 id="resultTitle">完成！</h2>
-          <span id="newRecordBadge" class="new-record is-hidden">NEW RECORD!</span>
+          <span id="newRecordBadge" class="new-record is-hidden">新纪录</span>
         </div>
         <div class="result-summary">
           <p>用时：<span id="resultTime">00:00</span></p>
           <p>错误：<span id="resultErrors">0</span></p>
           <p class="result-stars-row">星星奖励：<span id="resultStars" class="result-stars" aria-label="3 颗星"></span></p>
         </div>
+        <button id="playAgain" class="primary-btn">再玩一次</button>
         <div id="resultGrowth" class="result-growth">
           <div id="resultLevelUp" class="level-up-banner is-hidden">🎉 升级啦！</div>
           <div class="result-growth-head">
@@ -157,7 +166,6 @@
           <div id="resultNewBadges" class="result-new-badges is-hidden"></div>
         </div>
         <div id="recentScores" class="recent-scores"></div>
-        <button id="playAgain" class="primary-btn">再玩一次</button>
         <button id="backHomeFromResult" class="ghost-btn">返回首页</button>
       </div>
     </section>
