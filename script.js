@@ -807,6 +807,7 @@ function renderBestStats() {
   bestStats.innerHTML = "";
   modes.forEach(([mode, label]) => {
     const record = scores[scoreKeyFor(mode)]?.best;
+    if (!record) return;
     const card = document.createElement("div");
     card.className = "stats-card";
     const title = document.createElement("strong");
@@ -827,10 +828,11 @@ function renderBestStats() {
     }
     title.textContent = `${displayLabel} · ${bucketLabel}${timerSuffix}`;
     const detail = document.createElement("div");
-    detail.textContent = record ? `${formatTime(record.time)} / 错误 ${record.errors}` : "暂无成绩";
+    detail.textContent = `${formatTime(record.time)} / 错误 ${record.errors}`;
     card.append(title, detail);
     bestStats.appendChild(card);
   });
+  bestStats.parentElement.hidden = !bestStats.childElementCount;
 }
 
 function renderRecentScores() {
@@ -875,6 +877,7 @@ function recordRoundGrowth(round) {
 
 function renderGrowthBanner(profile = loadGrowthProfile()) {
   const info = getLevelInfo(profile.totalPoints);
+  growthBanner.classList.toggle("first-session", profile.totalPoints === 0);
   growthIcon.textContent = info.icon;
   growthLevel.textContent = `Lv.${info.level}`;
   growthTitle.textContent = info.title;
@@ -1115,12 +1118,32 @@ function syncCustomWordsAndSave() {
   saveSettings();
 }
 
+const LESSON_PREVIEWS = {
+  number: ["数字训练", "跟随目标，依次找到对应的数字。", "8 3 6 4 1 9 2 7 5"],
+  math: ["数学训练", "先心算，再点出方格里的答案。", "8 3 6 4 5 9 2 7 1"],
+  english: ["英文训练", "看清目标，在方格中找到对应的词。", "sun fox sea pen cat egg bus dog cup"],
+  chinese: ["汉字训练", "跟随字音和字形，找到对应的方格。", "云 日 山 月 木 火 水 土 田"]
+};
+
+function showLessonPreview(mode) {
+  const [title, hint, sample] = LESSON_PREVIEWS[mode];
+  document.getElementById("lessonTitle").textContent = title;
+  document.getElementById("lessonHint").textContent = hint;
+  document.getElementById("startGame").textContent = `开始${title}`;
+  const board = document.getElementById("lessonSample");
+  board.classList.toggle("word-sample", mode === "english");
+  sample.split(" ").forEach((value, index) => {
+    board.children[index].textContent = value;
+  });
+}
+
 function setupControls() {
   const modeButtons = document.querySelectorAll(".segmented-btn[data-mode]");
   modeButtons.forEach(button => {
     button.addEventListener("click", () => {
       setActive(modeButtons, button);
       state.mode = button.dataset.mode;
+      showLessonPreview(state.mode);
       applyEnglishStyleToUI();
       applyChineseStyleToUI();
       renderBestStats();

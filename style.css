@@ -1833,3 +1833,215 @@ body.fx-off .primary-btn::after {
     animation: none;
   }
 }
+
+/* Training surfaces */
+#homeView .mode-picker {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  background: transparent;
+  box-shadow: none;
+  padding: 0;
+}
+.mode-picker button {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 16px 4px;
+  background: var(--cell-bg);
+  border: 1px solid var(--cell-edge);
+}
+.mode-sample {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 2px;
+  width: 52px;
+  height: 52px;
+  pointer-events: none;
+}
+.mode-sample i {
+  display: grid;
+  place-items: center;
+  background: var(--progress-track);
+  border-radius: 4px;
+  font: 600 16px/1 system-ui;
+}
+#homeView .segmented-pill { display: none; }
+#homeView .segmented-btn.is-active {
+  color: var(--text);
+  background: var(--progress-track);
+  border-color: var(--primary);
+}
+#homeView .growth-banner.first-session {
+  padding: 8px 14px;
+  align-self: flex-start;
+  width: auto;
+}
+.first-session .growth-progress-track,
+.first-session .growth-xp-sub,
+.first-session .growth-pill,
+#homeView [hidden] { display: none; }
+#bestStats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.grid {
+  padding: 8px;
+  background: var(--card-bg);
+  box-shadow: var(--shadow-soft);
+}
+.grid button {
+  box-shadow: 0 1px 0 var(--cell-edge);
+  border-color: var(--cell-edge);
+  font-variant-numeric: tabular-nums;
+}
+#resultTime {
+  display: block;
+  font-size: clamp(40px, 7vw, 76px);
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+@media (orientation: landscape) and (min-width: 900px) and (min-height: 600px) {
+  #gameView.view-active {
+    display: grid;
+    grid-template-columns: minmax(180px, 1fr) minmax(0, 2fr);
+    align-items: center;
+  }
+  #gameView .game-header { flex-direction: column; align-items: stretch; }
+  #gameView .game-actions { grid-column: 2; }
+}
+
+/* A printed puzzle cover and its matching play surfaces. */
+:root {
+  --cover-ink: #292653;
+  --cover-paper: #ede9ff;
+  --cover-accent: #e5f775;
+  --cover-line: rgba(236, 232, 255, .14);
+}
+:root[data-theme="neon"] {
+  --cover-ink: #102a40;
+  --cover-paper: #c0f3ff;
+  --cover-accent: #76ffe1;
+}
+:root[data-theme="eyecare"] {
+  --cover-ink: #324d43;
+  --cover-paper: #ececda;
+  --cover-accent: #ddd994;
+}
+:root:not([data-theme="neon"]):not([data-theme="eyecare"]) {
+  --bg: #f4f2ed;
+  --text: #29263d;
+  --primary: #5744ad;
+  --card-bg: #fffefa;
+  --card-border: #dfdcd4;
+  --cell-edge: #dad6e2;
+  --primary-gradient: linear-gradient(105deg, #52429b, #6351ad);
+  --shadow: 0 5px 16px rgba(40, 36, 52, .05);
+  --shadow-soft: 0 2px 8px rgba(40, 36, 52, .06);
+}
+:root:not([data-theme="neon"]) #ambientBg { opacity: .12; }
+.app { width: min(100%, 1192px); margin: 0 auto; padding: clamp(16px, 3.2vw, 42px); }
+.app-header {
+  padding-inline: max(20px, calc((100vw - 1116px) / 2));
+  background: var(--card-bg);
+  box-shadow: none;
+}
+.app-header h1 {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  color: var(--text);
+  background: none;
+  font-size: 21px;
+}
+.brand-mark {
+  display: grid;
+  grid-template-columns: repeat(2, 10px);
+  gap: 2px;
+  transform: rotate(-7deg);
+}
+.brand-mark i { height: 10px; background: var(--primary); border-radius: 2px; }
+.brand-mark i:last-child { background: var(--cover-accent); border: 1px solid var(--primary); }
+.lesson-cover {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding: clamp(24px, 4vw, 48px);
+  border-radius: 24px;
+  color: var(--cover-paper);
+  background-color: var(--cover-ink);
+  background-image: linear-gradient(var(--cover-line) 1px, transparent 1px),
+    linear-gradient(90deg, var(--cover-line) 1px, transparent 1px);
+  background-size: 36px 36px;
+}
+.cover-copy h2 { font-size: clamp(36px, 5vw, 66px); margin: 0; letter-spacing: -.045em; line-height: 1.13; }
+.cover-copy p { margin: 14px 0 0; line-height: 1.6; }
+.cover-art {
+  position: relative;
+  width: clamp(140px, 23vw, 248px);
+  aspect-ratio: 1;
+  flex: none;
+  margin: 12px 4%;
+  transform: rotate(-9deg);
+}
+.cover-art::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 9%;
+  background: var(--cover-accent);
+  transform: rotate(18deg) translate(4%, 2%);
+}
+.cover-grid {
+  position: relative;
+  display: grid;
+  height: 100%;
+  padding: 5%;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 3%;
+  background: var(--cover-paper);
+  border-radius: 9%;
+  color: var(--cover-ink);
+}
+.cover-grid b {
+  display: grid;
+  place-items: center;
+  border: 1px solid currentColor;
+  border-radius: 15%;
+  font: 700 clamp(20px, 3vw, 40px)/1 Georgia, serif;
+}
+.cover-grid.word-sample b { font-size: clamp(13px, 2vw, 26px); }
+.cover-grid b:nth-child(5) { background: var(--cover-ink); color: var(--cover-accent); }
+.training-panel { padding: clamp(20px, 3vw, 34px); }
+.training-panel h2 { margin-bottom: 24px; }
+.training-panel .form-group > label { font-weight: 600; font-size: 14px; }
+#startGame { box-shadow: none; }
+#startGame::after { display: none; }
+#startGame::before { content: "→"; float: right; font-size: 1.15em; }
+#homeView .growth-banner.first-session { justify-self: start; }
+#homeView .score-panel { grid-column: 1 / -1; }
+.game-header, .result-summary {
+  background: var(--cover-ink);
+  color: var(--cover-paper);
+}
+.game-header .game-info { color: var(--cover-paper); }
+.game-header #targetValue, #resultTime { color: var(--cover-accent); }
+.game-target { overflow-wrap: anywhere; }
+.game-header #targetValue { font-size: clamp(24px, 3vw, 42px); }
+.result-summary { padding: 22px 28px; border-radius: 16px; }
+.result-summary p { margin: 6px 0; }
+#resultView { width: 100%; max-width: 760px; margin-inline: auto; }
+@media (min-width: 940px) {
+  #homeView.view-active {
+    display: grid;
+    grid-template-columns: minmax(0, .88fr) minmax(0, 1.12fr);
+    align-items: stretch;
+  }
+  .lesson-cover { flex-direction: column; align-items: flex-start; justify-content: space-evenly; }
+  .cover-art { align-self: center; }
+}
+@media (max-width: 560px) {
+  .lesson-cover { padding: 20px; gap: 8px; }
+  .cover-copy h2 { font-size: 32px; }
+  .cover-copy p { font-size: 14px; }
+  .cover-art { width: clamp(100px, 28vw, 145px); }
+}
