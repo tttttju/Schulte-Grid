@@ -68,6 +68,34 @@ window.SCHULTE_WORDS = {
     ]
   },
   chinese: {
+    starter: [
+      { text: "山", pinyin: "shān" },
+      { text: "水", pinyin: "shuǐ" },
+      { text: "火", pinyin: "huǒ" },
+      { text: "口", pinyin: "kǒu" },
+      { text: "日", pinyin: "rì" },
+      { text: "月", pinyin: "yuè" },
+      { text: "木", pinyin: "mù" },
+      { text: "田", pinyin: "tián" },
+      { text: "土", pinyin: "tǔ" },
+      { text: "云", pinyin: "yún" },
+      { text: "人", pinyin: "rén" },
+      { text: "手", pinyin: "shǒu" }
+    ],
+    challenge: [
+      { text: "末", pinyin: "mò" },
+      { text: "本", pinyin: "běn" },
+      { text: "未", pinyin: "wèi" },
+      { text: "妈", pinyin: "mā" },
+      { text: "麻", pinyin: "má" },
+      { text: "骂", pinyin: "mà" },
+      { text: "行走", pinyin: "xíng zǒu" },
+      { text: "银行", pinyin: "yín háng" },
+      { text: "转身", pinyin: "zhuǎn shēn" },
+      { text: "转动", pinyin: "zhuàn dòng" },
+      { text: "钥匙", pinyin: "yào shi" },
+      { text: "乌龟", pinyin: "wū guī" }
+    ],
     animals: [
       { text: "猫", pinyin: "māo" },
       { text: "狗", pinyin: "gǒu" },

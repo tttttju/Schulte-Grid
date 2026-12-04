@@ -54,8 +54,34 @@
     3: { a: "ǎ", o: "ǒ", e: "ě", i: "ǐ", u: "ǔ", "ü": "ǚ" },
     4: { a: "à", o: "ò", e: "è", i: "ì", u: "ù", "ü": "ǜ" }
   };
-  const PINYIN_MARKED_VOWELS = /[āáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜ]/;
-  const PINYIN_SYLLABLE = /^[a-züāáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜ]+$/;
+  // 普通话音节拼写，参照 GF 0025—2021 第 4 节。
+  const PINYIN_SYLLABLES = new Set(`
+    a ai an ang ao e ei en eng er ê o ou m n ng
+    ba bai ban bang bao bei ben beng bi bian biao bie bin bing bo bu
+    pa pai pan pang pao pei pen peng pi pian piao pie pin ping po pou pu
+    ma mai man mang mao me mei men meng mi mian miao mie min ming miu mo mou mu
+    fa fan fang fei fen feng fo fou fu
+    da dai dan dang dao de dei den deng di dia dian diao die ding diu dong dou du duan dui dun duo
+    ta tai tan tang tao te teng ti tian tiao tie ting tong tou tu tuan tui tun tuo
+    na nai nan nang nao ne nei nen neng ni nian niang niao nie nin ning niu nong nou nu nuan nuo nü nüe
+    la lai lan lang lao le lei leng li lia lian liang liao lie lin ling liu lo long lou lu luan lun luo lü lüe
+    ga gai gan gang gao ge gei gen geng gong gou gu gua guai guan guang gui gun guo
+    ka kai kan kang kao ke ken keng kong kou ku kua kuai kuan kuang kui kun kuo
+    ha hai han hang hao he hei hen heng hong hou hu hua huai huan huang hui hun huo
+    ji jia jian jiang jiao jie jin jing jiong jiu ju juan jue jun
+    qi qia qian qiang qiao qie qin qing qiong qiu qu quan que qun
+    xi xia xian xiang xiao xie xin xing xiong xiu xu xuan xue xun
+    zha zhai zhan zhang zhao zhe zhei zhen zheng zhi zhong zhou zhu zhua zhuai zhuan zhuang zhui zhun zhuo
+    cha chai chan chang chao che chen cheng chi chong chou chu chua chuai chuan chuang chui chun chuo
+    sha shai shan shang shao she shei shen sheng shi shou shu shua shuai shuan shuang shui shun shuo
+    ran rang rao re ren reng ri rong rou ru rua ruan rui run ruo
+    za zai zan zang zao ze zei zen zeng zi zong zou zu zuan zui zun zuo
+    ca cai can cang cao ce cen ceng ci cong cou cu cuan cui cun cuo
+    sa sai san sang sao se sen seng si song sou su suan sui sun suo
+    ya yan yang yao ye yi yin ying yo yong you yu yuan yue yun
+    wa wai wan wang wei wen weng wo wu
+  `.trim().split(/\s+/));
+  const CONTEXT_REQUIRED = new Set("行转龟钥长重乐好还都觉着得了数只朝");
 
   function applyToneMark(syllable, tone) {
     const marks = TONE_MARK_TABLE[tone];
@@ -69,7 +95,9 @@
     else if (syllable.includes("ü")) index = syllable.indexOf("ü");
     else if (syllable.includes("i")) index = syllable.indexOf("i");
     else if (syllable.includes("u")) index = syllable.indexOf("u");
-    else return "";
+    else if (syllable === "ê" || /^[mn]g?$/.test(syllable)) {
+      return (syllable[0] + ["", "\u0304", "\u0301", "\u030c", "\u0300"][tone] + syllable.slice(1)).normalize("NFC");
+    } else return "";
     const marked = marks[syllable[index]];
     if (!marked) return "";
     return syllable.slice(0, index) + marked + syllable.slice(index + 1);
@@ -77,23 +105,23 @@
 
   // 数字声调 -> 标准带调拼音；多音节用空格分隔
   function formatTonePinyin(raw) {
-    let text = String(raw ?? "").trim().toLowerCase();
+    let text = String(raw ?? "").trim().toLowerCase().normalize("NFC");
     if (!text) return "";
     text = text.replace(/u:/g, "ü").replace(/v/g, "ü");
     const syllables = text.split(/\s+/).filter(Boolean);
     if (!syllables.length) return "";
     const result = [];
     for (const original of syllables) {
-      const hasMark = PINYIN_MARKED_VOWELS.test(original);
       const digitMatch = original.match(/([1-5])$/);
       const tone = digitMatch ? Number(digitMatch[1]) : 0;
       const syllable = digitMatch ? original.slice(0, -1) : original;
-      if (hasMark) {
-        if (digitMatch || !PINYIN_SYLLABLE.test(syllable)) return "";
+      const base = syllable.normalize("NFD").replace(/[\u0300\u0301\u0304\u030c]/g, "").normalize("NFC");
+      if (!PINYIN_SYLLABLES.has(base)) return "";
+      if (base !== syllable) {
+        if (digitMatch || ![1, 2, 3, 4].some(mark => applyToneMark(base, mark) === syllable)) return "";
         result.push(syllable);
         continue;
       }
-      if (!/^[a-zü]+$/.test(syllable)) return "";
       if (tone >= 1 && tone <= 4) {
         const marked = applyToneMark(syllable, tone);
         if (!marked) return "";
@@ -557,7 +585,7 @@
     if (!/^[㐀-鿿]{1,4}$/u.test(text)) return null;
     if (pinyin) {
       pinyin = formatTonePinyin(pinyin);
-      if (!pinyin) return null;
+      if (!pinyin || pinyin.split(" ").length !== text.length) return null;
     }
     return { text, pinyin };
   }
@@ -572,12 +600,8 @@
   function parseCustomChineseEntries(text) {
     const map = new Map();
     const addEntry = (hanzi, pinyin) => {
-      const existing = map.get(hanzi);
-      if (!existing) {
-        map.set(hanzi, { text: hanzi, pinyin });
-      } else if (pinyin) {
-        map.set(hanzi, { text: hanzi, pinyin });
-      }
+      const entry = normalizeChineseEntry({ text: hanzi, pinyin });
+      if (entry && (!map.has(hanzi) || entry.pinyin)) map.set(hanzi, entry);
     };
     String(text || "").split(/[\n,，、;；]+/).forEach(chunk => {
       const entry = chunk.trim();
@@ -597,9 +621,7 @@
         });
         return;
       }
-      const pinyin = formatTonePinyin(rest);
-      if (!pinyin) return;
-      addEntry(hanzi, pinyin);
+      addEntry(hanzi, rest);
     });
     return [...map.values()];
   }
@@ -617,16 +639,12 @@
       byText.set(entry.text, entry);
     });
 
-    let entries = [...byText.values()];
-    if (requirePinyin) {
-      const seenPinyin = new Set();
-      entries = entries.filter(entry => {
-        if (!entry.pinyin || seenPinyin.has(entry.pinyin)) return false;
-        seenPinyin.add(entry.pinyin);
-        return true;
-      });
-    }
-    return entries;
+    const entries = [...byText.values()];
+    return requirePinyin ? entries.filter(isChinesePinyinQuestion) : entries;
+  }
+
+  function isChinesePinyinQuestion(entry) {
+    return Boolean(entry.pinyin) && !CONTEXT_REQUIRED.has(entry.text);
   }
 
   function shuffle(array, rng = Math.random) {
@@ -1078,43 +1096,32 @@
     };
   }
 
-  function generateChineseRound({ size, chineseStyle = "match", entries = [], rng = Math.random } = {}) {
+  function generateChineseRound({
+    size, chineseStyle = "match", entries = [], rotation = 0, preferredTexts = [], rng = Math.random
+  } = {}) {
     const style = normalizeChineseStyle(chineseStyle);
     const total = size * size;
-    const normalized = (Array.isArray(entries) ? entries : [])
-      .map(normalizeChineseEntry)
-      .filter(Boolean);
-
-    if (style === "match") {
-      const seenText = new Set();
-      const texts = [];
-      normalized.forEach(entry => {
-        if (seenText.has(entry.text)) return;
-        seenText.add(entry.text);
-        texts.push(entry.text);
-      });
-      const sequence = randomSample(texts, total, rng);
-      return { sequence, targetLabels: sequence.map(value => String(value)) };
+    const entriesByText = mergeChineseEntries(entries, [], { requirePinyin: style !== "match" });
+    let pool = entriesByText;
+    if (style !== "match") {
+      const byPinyin = new Map();
+      for (const entry of entriesByText) {
+        if (!byPinyin.has(entry.pinyin)) byPinyin.set(entry.pinyin, []);
+        byPinyin.get(entry.pinyin).push(entry);
+      }
+      const turn = Number.isSafeInteger(rotation) && rotation >= 0 ? rotation : 0;
+      pool = [...byPinyin.values()].map(group => group[turn % group.length]);
     }
 
-    const seenPinyin = new Set();
-    const pool = [];
-    normalized.forEach(entry => {
-      if (!entry.pinyin || seenPinyin.has(entry.pinyin)) return;
-      seenPinyin.add(entry.pinyin);
-      pool.push(entry);
-    });
-    const picked = randomSample(pool, total, rng);
-
-    if (style === "hanzi2pinyin") {
-      return {
-        sequence: picked.map(entry => entry.pinyin),
-        targetLabels: picked.map(entry => entry.text)
-      };
+    const shuffled = shuffle(pool, rng);
+    const preferredIndex = shuffled.findIndex(entry => preferredTexts.includes(entry.text));
+    if (preferredIndex > 0) {
+      shuffled.unshift(...shuffled.splice(preferredIndex, 1));
     }
+    const picked = shuffle(shuffled.slice(0, total), rng);
     return {
-      sequence: picked.map(entry => entry.text),
-      targetLabels: picked.map(entry => entry.pinyin)
+      sequence: picked.map(entry => style === "hanzi2pinyin" ? entry.pinyin : entry.text),
+      targetLabels: picked.map(entry => style === "pinyin2hanzi" ? entry.pinyin : entry.text)
     };
   }
 

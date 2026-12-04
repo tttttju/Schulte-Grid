@@ -1,6 +1,7 @@
 const {
   ERROR_PENALTY_SECONDS,
   DIFFICULTY_LABEL,
+  CHINESE_STYLES,
   EXAM_UNIT_SIZE,
   clampCountdownSeconds,
   normalizeTheme,
@@ -41,7 +42,9 @@ const state = {
   difficulty: "normal",
   mathConfig: normalizeMathConfig(),
   mathIntroCompleted: false,
-  mathExampleActive: false,
+  exampleActive: false,
+  chineseIntroCompleted: [],
+  chineseRounds: {},
   round: null,
   englishConfig: normalizeEnglishConfig(),
   englishStyle: "match",
@@ -80,7 +83,8 @@ const views = {
 };
 
 const grid = document.getElementById("grid");
-const mathRoundHint = document.getElementById("mathRoundHint");
+const roundHint = document.getElementById("roundHint");
+const chineseHintButton = document.getElementById("showChineseHint");
 const targetValue = document.getElementById("targetValue");
 const timerDisplay = document.getElementById("timerDisplay");
 const errorCount = document.getElementById("errorCount");
@@ -201,6 +205,30 @@ function getChineseEntries(requirePinyin = false) {
 
 function getChinesePool() {
   return getChineseEntries(false).map(entry => entry.text);
+}
+
+const CHINESE_INSTRUCTIONS = {
+  match: "找出同样的字。",
+  hanzi2pinyin: "看上面的字，点它的拼音。",
+  pinyin2hanzi: "看上面的拼音，点对应的字。"
+};
+
+function generateChinesePracticeRound() {
+  const { starter, challenge, ...standard } = window.SCHULTE_WORDS.chinese;
+  const { size, difficulty, intro } = state.round;
+  const beginner = difficulty === "easy";
+  const advanced = difficulty === "hard";
+  const builtin = beginner ? starter : { starter, ...standard, challenge: advanced ? challenge : [] };
+  const entries = mergeChineseEntries(builtin, intro ? [] : getCustomChineseEntries());
+  const preferredTexts = advanced ? challenge.map(entry => entry.text) : [];
+  if (state.round.preferredChineseText) preferredTexts.push(state.round.preferredChineseText);
+  return buildChineseRound({
+    size,
+    chineseStyle: state.chineseStyle,
+    entries,
+    rotation: state.chineseRounds[state.chineseStyle] || 0,
+    preferredTexts
+  });
 }
 
 // ---------- 考级词汇（KET / PET） ----------
@@ -379,6 +407,19 @@ function updateCustomWordStatus() {
   const chineseEntries = parseCustomChineseEntries(document.getElementById("customChinese").value);
   const pinyinCount = chineseEntries.filter(entry => entry.pinyin).length;
   status.textContent = `当前自定义：英文 ${englishEntries.length} 个（含中文翻译 ${translatedCount} 个、含图像 ${visualCount} 个）、汉字 ${chineseEntries.length} 个（含拼音 ${pinyinCount} 个）；格式不符或重复的条目会被忽略。`;
+  const pronunciationEntries = mergeChineseEntries([], chineseEntries, { requirePinyin: true });
+  const paired = new Set(pronunciationEntries.map(entry => entry.text));
+  const samples = chineseEntries.slice(0, 6).map(entry => {
+    if (paired.has(entry.text)) return `${entry.text} · ${entry.pinyin}`;
+    return `${entry.text}（找相同字）`;
+  });
+  const invalid = state.customChinese.filter(line => !parseCustomChineseEntries(line).length);
+  const preview = document.getElementById("customChinesePreview");
+  const messages = [];
+  if (samples.length) messages.push(`预览 ${samples.join("、")}`);
+  if (invalid.length) messages.push(`请检查「${invalid.slice(0, 3).join("、")}」的音节拼写和数量`);
+  preview.textContent = messages.join("。");
+  preview.classList.toggle("is-hidden", !messages.length);
 }
 
 function showMathStatus(message, warning = false) {
@@ -626,6 +667,12 @@ function loadSettings() {
   state.englishConfig = normalizeEnglishConfig(savedEnglishConfig, getExamUnitCount(savedEnglishConfig));
   state.englishStyle = normalizeEnglishStyle(saved.englishStyle);
   state.chineseStyle = normalizeChineseStyle(saved.chineseStyle);
+  state.chineseIntroCompleted = Array.isArray(saved.chineseIntroCompleted)
+    ? CHINESE_STYLES.filter(style => saved.chineseIntroCompleted.includes(style)) : [];
+  state.chineseRounds = Object.fromEntries(CHINESE_STYLES.map(style => {
+    const count = saved.chineseRounds?.[style];
+    return [style, Number.isSafeInteger(count) && count >= 0 ? count : 0];
+  }));
   state.case = saved.case ?? "upper";
   state.theme = normalizeTheme(saved);
   state.fxOn = typeof saved.fxOn === "boolean" ? saved.fxOn : !prefersReducedMotion();
@@ -682,6 +729,8 @@ function saveSettings() {
     englishConfig: state.englishConfig,
     englishStyle: state.englishStyle,
     chineseStyle: state.chineseStyle,
+    chineseIntroCompleted: state.chineseIntroCompleted,
+    chineseRounds: state.chineseRounds,
     customEnglish: state.customEnglish,
     customChinese: state.customChinese
   });
@@ -781,8 +830,8 @@ function generateRound() {
   state.examWords = [];
   state.examRoles = [];
   if (state.mode === "math") {
-    const { size, difficulty, mathIntro } = state.round;
-    const mathConfig = mathIntro
+    const { size, difficulty, intro } = state.round;
+    const mathConfig = intro
       ? { mode: "custom", maxNumber: 10, ops: ["add", "sub"] }
       : state.mathConfig;
     return buildMathRound({ size, difficulty, mathConfig });
@@ -803,12 +852,7 @@ function generateRound() {
     });
   }
   if (state.mode === "chinese") {
-    return buildChineseRound({
-      size: state.size,
-      chineseStyle: state.chineseStyle,
-      entries: getChineseEntries(state.chineseStyle !== "match"),
-      rng: Math.random
-    });
+    return generateChinesePracticeRound();
   }
   const sequence = generateSequence();
   return { sequence, targetLabels: buildTargetLabels(sequence) };
@@ -845,9 +889,9 @@ function createGrid() {
 }
 
 function handleCellClick(button) {
-  if (state.mathExampleActive) {
-    if (button.dataset.value === "5") startGame({ skipExample: true });
-    else mathRoundHint.textContent = "从 2 开始往后数 3 个数，再点答案。";
+  if (state.exampleActive) {
+    if (button.dataset.value === String(state.sequence[0])) startGame({ skipExample: true });
+    else setRoundHint(state.mode === "math" ? "从 2 开始往后数 3 个数，再点答案。" : chineseAnswerHint());
     return;
   }
   if (state.paused || !state.running) return;
@@ -856,6 +900,12 @@ function handleCellClick(button) {
   if (`${value}` === `${expected}`) {
     const rect = button.getBoundingClientRect();
     state.currentIndex += 1;
+    if (state.mode === "chinese") {
+      state.round.targetMistakes = 0;
+      button.classList.remove("is-hinted");
+      chineseHintButton.classList.add("is-hidden");
+      setRoundHint(state.round.message);
+    }
     state.combo += 1;
     if (state.combo > state.maxCombo) {
       state.maxCombo = state.combo;
@@ -890,6 +940,10 @@ function handleCellClick(button) {
       updateTimerDisplay();
     }
     if (!state.running) return;
+    if (state.mode === "chinese") {
+      state.round.targetMistakes += 1;
+      if (state.round.targetMistakes === 2) chineseHintButton.classList.remove("is-hidden");
+    }
     state.combo = 0;
     updateComboUI();
     button.classList.add("wrong");
@@ -1037,27 +1091,69 @@ function stopTimer() {
   state.running = false;
 }
 
+function setRoundHint(message) {
+  roundHint.textContent = message;
+  roundHint.classList.toggle("is-hidden", !message);
+}
+
+function chineseAnswerHint() {
+  const { currentIndex, sequence, targetLabels, chineseStyle } = state;
+  const answer = sequence[currentIndex];
+  const target = targetLabels[currentIndex];
+  if (chineseStyle === "hanzi2pinyin") return `「${target}」读 ${answer}。试着点它的拼音。`;
+  if (chineseStyle === "pinyin2hanzi") return `${target} 对应「${answer}」。试着点这个字词。`;
+  return `看看「${target}」的笔画，再找一个一模一样的字。`;
+}
+
+function needsIntro() {
+  const scoreKeys = Object.keys(readStore(scoresKey, {}) || {});
+  if (state.mode === "math") {
+    return state.mathConfig.mode === "default" && !state.mathIntroCompleted
+      && !scoreKeys.some(key => key.startsWith("math_"));
+  }
+  if (state.mode === "chinese") {
+    const prefix = state.chineseStyle === "match" ? /^chinese_\d/ : new RegExp(`^chinese_${state.chineseStyle}_`);
+    return !state.chineseIntroCompleted.includes(state.chineseStyle) && !scoreKeys.some(key => prefix.test(key));
+  }
+  return false;
+}
+
+function introExample() {
+  if (state.mode === "math") return { sequence: [5, 3, 7], targetLabels: ["2 + 3 = ?"] };
+  return buildChineseRound({
+    size: 3,
+    chineseStyle: state.chineseStyle,
+    entries: window.SCHULTE_WORDS.chinese.starter.slice(0, 3)
+  });
+}
+
 function startGame({ skipExample = false } = {}) {
   fx()?.unlockAudio();
   cancelAnimationFrame(resultTimeRaf);
   fx()?.clear();
   stopTimer();
-  const mathIntro = state.mode === "math"
-    && state.mathConfig.mode === "default"
-    && !state.mathIntroCompleted
-    && !Object.keys(readStore(scoresKey, {}) || {}).some(key => key.startsWith("math_"));
+  const intro = needsIntro();
+  let preferredChineseText = "";
+  if (intro && state.mode === "chinese" && skipExample) {
+    preferredChineseText = state.exampleActive
+      ? (state.chineseStyle === "hanzi2pinyin" ? state.targetLabels[0] : state.sequence[0])
+      : state.round.preferredChineseText;
+  }
   state.round = {
-    mathIntro,
-    size: mathIntro ? 3 : state.size,
-    difficulty: mathIntro ? "easy" : state.difficulty,
-    timerMode: mathIntro ? "countup" : state.timerMode,
-    short: false
+    intro,
+    size: intro ? 3 : state.size,
+    difficulty: intro ? "easy" : state.difficulty,
+    timerMode: intro ? "countup" : state.timerMode,
+    short: false,
+    targetMistakes: 0,
+    usedHint: false,
+    preferredChineseText,
+    message: ""
   };
-  state.mathExampleActive = mathIntro && !skipExample;
-  const round = state.mathExampleActive
-    ? { sequence: [5, 3, 7], targetLabels: ["2 + 3 = ?"] }
-    : generateRound();
-  if (state.mode === "math" && !state.mathExampleActive && round.sequence.length < state.round.size ** 2) {
+  state.exampleActive = intro && !skipExample;
+  const round = state.exampleActive ? introExample() : generateRound();
+  if (!state.exampleActive && (state.mode === "math" || state.mode === "chinese")
+    && round.sequence.length < state.round.size ** 2) {
     state.round.short = true;
     state.round.size = Math.max(3, Math.ceil(Math.sqrt(round.sequence.length)));
   }
@@ -1075,18 +1171,25 @@ function startGame({ skipExample = false } = {}) {
   updateTarget();
   createGrid();
   overlay.classList.add("is-hidden");
-  const message = state.mathExampleActive
-    ? "先试一道。算出上面的题，再点击答案。"
-    : state.round.mathIntro
-      ? "入门练习 · 10 以内加减"
-      : state.round.short ? `本局有 ${state.sequence.length} 道符合设置的题。` : "";
-  mathRoundHint.textContent = message;
-  mathRoundHint.classList.toggle("is-hidden", !message);
-  document.getElementById("pauseGame").disabled = state.mathExampleActive;
-  if (state.mathExampleActive) {
+  if (state.exampleActive) {
+    const instruction = state.mode === "math" ? "算出上面的题，再点击答案。" : CHINESE_INSTRUCTIONS[state.chineseStyle];
+    state.round.message = `先试一道。${instruction}`;
+  } else if (intro) {
+    state.round.message = state.mode === "math" ? "入门练习 · 10 以内加减" : "入门练习 · 基础字";
+  } else if (state.round.short) {
+    state.round.message = `本局练习 ${state.sequence.length} 题。`;
+  }
+  setRoundHint(state.round.message);
+  chineseHintButton.classList.add("is-hidden");
+  document.getElementById("pauseGame").disabled = state.exampleActive;
+  if (state.exampleActive) {
     timerDisplay.textContent = "00:00";
     timerDisplay.classList.remove("is-warning");
   } else {
+    if (state.mode === "chinese") {
+      state.chineseRounds[state.chineseStyle] = (state.chineseRounds[state.chineseStyle] || 0) + 1;
+      saveSettings();
+    }
     startTimer();
   }
   switchView("game");
@@ -1109,11 +1212,12 @@ function finishGame(timeout = false) {
 
   const starText = timeout ? "☆☆☆" : calculateStars(resultTimeValue, state.errors);
   const starCount = (starText.match(/★/g) || []).length;
-  if (state.round.mathIntro) {
-    state.mathIntroCompleted = true;
+  if (state.round.intro) {
+    if (state.mode === "math") state.mathIntroCompleted = true;
+    else state.chineseIntroCompleted.push(state.chineseStyle);
     saveSettings();
   }
-  const isNewBest = !state.round.mathIntro && saveScore(resultTimeValue, state.errors, timeout);
+  const isNewBest = !state.round.intro && saveScore(resultTimeValue, state.errors, timeout);
   // 词汇结算仅针对完成的考级对局
   const vocabOutcome = timeout ? null : recordRoundVocab();
   const growthOutcome = recordRoundGrowth({
@@ -1128,7 +1232,7 @@ function finishGame(timeout = false) {
     examMasteryRates: examRoundActive() ? computeExamMasteryRates() : undefined
   });
 
-  resultTitle.textContent = timeout ? "时间到！" : state.round.mathIntro ? "入门练习完成！" : "完成！";
+  resultTitle.textContent = timeout ? "时间到！" : state.round.intro ? "入门练习完成！" : "完成！";
   resultErrors.textContent = state.errors;
   renderStars(starCount);
   newRecordBadge.classList.toggle("is-hidden", !isNewBest);
@@ -1193,10 +1297,11 @@ function saveScore(time, errors, timeout) {
     date: new Date().toLocaleDateString()
   };
   if (state.round.short) entry.questionCount = state.sequence.length;
+  if (state.round.usedHint) entry.usedHint = true;
   const bucket = scores[key] || { best: null, recent: [] };
   bucket.recent.unshift(entry);
   bucket.recent = bucket.recent.slice(0, 10);
-  const isNewBest = !timeout && !state.round.short && (
+  const isNewBest = !timeout && !state.round.short && !state.round.usedHint && (
     !bucket.best
     || time < bucket.best.time
     || (time === bucket.best.time && errors < bucket.best.errors)
@@ -1266,7 +1371,8 @@ function renderRecentScores() {
     const div = document.createElement("div");
     const questionCount = item.questionCount ? ` · ${item.questionCount} 题练习` : "";
     const timeout = item.timeout ? " · 超时" : "";
-    div.textContent = `${item.date} - ${formatTime(item.time)} - 错误 ${item.errors}${questionCount}${timeout}`;
+    const hint = item.usedHint ? " · 使用提示" : "";
+    div.textContent = `${item.date} - ${formatTime(item.time)} - 错误 ${item.errors}${questionCount}${hint}${timeout}`;
     recentScores.appendChild(div);
   });
 }
@@ -1457,7 +1563,7 @@ function leaveGame() {
   cancelAnimationFrame(resultTimeRaf);
   fx()?.clear();
   stopTimer();
-  state.mathExampleActive = false;
+  state.exampleActive = false;
   state.paused = false;
   state.pausedAt = null;
   state.combo = 0;
@@ -1470,7 +1576,7 @@ function leaveGame() {
 }
 
 function restartGame() {
-  startGame({ skipExample: state.round.mathIntro && !state.mathExampleActive });
+  startGame({ skipExample: state.round.intro && !state.exampleActive });
 }
 
 function ensureSegmentIndicator(segmented) {
@@ -1546,10 +1652,8 @@ function syncCustomWordsAndSave() {
     if (entry.icon) return `${entry.word}=${entry.icon}`;
     return entry.word;
   });
-  const chineseEntries = parseCustomChineseEntries(document.getElementById("customChinese").value);
-  state.customChinese = chineseEntries.map(entry =>
-    entry.pinyin ? `${entry.text}=${entry.pinyin}` : entry.text
-  );
+  state.customChinese = document.getElementById("customChinese").value.split(/[\n,，、;；]+/)
+    .map(line => line.trim()).filter(Boolean);
   updateCustomWordStatus();
   saveSettings();
 }
@@ -1783,6 +1887,19 @@ function setupControls() {
 
   document.getElementById("startGame").addEventListener("click", () => startGame());
   document.getElementById("pauseGame").addEventListener("click", pauseGame);
+  chineseHintButton.addEventListener("click", () => {
+    if (state.mode !== "chinese" || !state.running || state.paused || state.round.targetMistakes < 2) return;
+    state.round.usedHint = true;
+    if (state.chineseStyle === "match") {
+      const answer = state.sequence[state.currentIndex];
+      const cell = [...grid.children].find(button => button.dataset.value === answer);
+      cell?.classList.add("is-hinted");
+      setRoundHint(`和目标一起比较标出的「${answer}」，再点选它。`);
+    } else {
+      setRoundHint(chineseAnswerHint());
+    }
+    chineseHintButton.classList.add("is-hidden");
+  });
   document.getElementById("resumeGame").addEventListener("click", resumeGame);
   document.getElementById("restartGame").addEventListener("click", restartGame);
   document.getElementById("backHome").addEventListener("click", leaveGame);
