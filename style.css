@@ -545,6 +545,12 @@ body.fx-off #ambientBg::after {
   transform-origin: left center;
 }
 
+#mathRoundHint {
+  width: 100%;
+  margin: 0;
+  color: inherit;
+}
+
 .game-target span {
   font-weight: 800;
   color: var(--primary);

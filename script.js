@@ -19,10 +19,10 @@ const {
   parseCustomChineseEntries,
   shuffle,
   generateSequence: buildSequence,
+  generateMathRound: buildMathRound,
   generateEnglishRound: buildEnglishRound,
   generateChineseRound: buildChineseRound,
   buildTargetLabels: buildLabels,
-  mathExpressionFor,
   formatTime,
   elapsedMilliseconds: calcElapsedMilliseconds,
   calculateStars: calcStars,
@@ -40,6 +40,9 @@ const state = {
   countdownSeconds: 60,
   difficulty: "normal",
   mathConfig: normalizeMathConfig(),
+  mathIntroCompleted: false,
+  mathExampleActive: false,
+  round: null,
   englishConfig: normalizeEnglishConfig(),
   englishStyle: "match",
   chineseStyle: "match",
@@ -77,6 +80,7 @@ const views = {
 };
 
 const grid = document.getElementById("grid");
+const mathRoundHint = document.getElementById("mathRoundHint");
 const targetValue = document.getElementById("targetValue");
 const timerDisplay = document.getElementById("timerDisplay");
 const errorCount = document.getElementById("errorCount");
@@ -404,10 +408,11 @@ function renderMathPreview() {
   if (!preview) return;
   preview.innerHTML = "";
   if (state.mathConfig.mode !== "custom") return;
-  [5, 12, 23].forEach(value => {
+  const { targetLabels } = buildMathRound({ size: 3, mathConfig: state.mathConfig });
+  targetLabels.slice(0, 3).forEach(label => {
     const item = document.createElement("div");
     item.className = "math-preview-item";
-    item.textContent = `${mathExpressionFor(value, state.difficulty, Math.random, state.mathConfig)} = ?`;
+    item.textContent = label;
     preview.appendChild(item);
   });
 }
@@ -614,6 +619,7 @@ function loadSettings() {
   state.soundOn = saved.soundOn ?? true;
   state.difficulty = saved.difficulty ?? "normal";
   state.mathConfig = normalizeMathConfig(saved.mathConfig);
+  state.mathIntroCompleted = saved.mathIntroCompleted === true;
   const savedEnglishConfig = saved.englishConfig && typeof saved.englishConfig === "object"
     ? saved.englishConfig
     : {};
@@ -672,6 +678,7 @@ function saveSettings() {
     fxOn: state.fxOn,
     countdownSeconds: state.countdownSeconds,
     mathConfig: state.mathConfig,
+    mathIntroCompleted: state.mathIntroCompleted,
     englishConfig: state.englishConfig,
     englishStyle: state.englishStyle,
     chineseStyle: state.chineseStyle,
@@ -773,6 +780,13 @@ function generateRound() {
   }
   state.examWords = [];
   state.examRoles = [];
+  if (state.mode === "math") {
+    const { size, difficulty, mathIntro } = state.round;
+    const mathConfig = mathIntro
+      ? { mode: "custom", maxNumber: 10, ops: ["add", "sub"] }
+      : state.mathConfig;
+    return buildMathRound({ size, difficulty, mathConfig });
+  }
   if (state.mode === "english") {
     const options = state.englishStyle === "img2en"
       ? { requireVisual: true }
@@ -802,8 +816,8 @@ function generateRound() {
 
 function createGrid() {
   grid.innerHTML = "";
-  grid.classList.toggle("grid-5", state.size === 5);
-  grid.style.gridTemplateColumns = `repeat(${state.size}, 1fr)`;
+  grid.classList.toggle("grid-5", state.round.size === 5);
+  grid.style.gridTemplateColumns = `repeat(${state.round.size}, 1fr)`;
   shuffle(state.sequence).forEach(value => {
     const button = document.createElement("button");
     button.type = "button";
@@ -831,6 +845,11 @@ function createGrid() {
 }
 
 function handleCellClick(button) {
+  if (state.mathExampleActive) {
+    if (button.dataset.value === "5") startGame({ skipExample: true });
+    else mathRoundHint.textContent = "从 2 开始往后数 3 个数，再点答案。";
+    return;
+  }
   if (state.paused || !state.running) return;
   const expected = state.sequence[state.currentIndex];
   const value = button.dataset.value;
@@ -865,7 +884,7 @@ function handleCellClick(button) {
     errorCount.textContent = state.errors;
     // 记录当前目标词发生过点错，供结算词汇掌握度使用
     state.targetErrorSet.add(state.currentIndex);
-    const penalty = ERROR_PENALTY_SECONDS[state.difficulty] ?? 0;
+    const penalty = ERROR_PENALTY_SECONDS[state.round.difficulty] ?? 0;
     if (penalty > 0) {
       state.penaltyMs += penalty * 1000;
       updateTimerDisplay();
@@ -982,18 +1001,19 @@ function elapsedMilliseconds(now = Date.now()) {
 
 function updateTimerDisplay() {
   const elapsed = Math.floor(elapsedMilliseconds() / 1000);
-  const limit = state.timerMode === "countdown" ? state.countdownSeconds : Infinity;
+  const countdown = state.round.timerMode === "countdown";
+  const limit = countdown ? state.countdownSeconds : Infinity;
   state.elapsedSeconds = Math.min(elapsed, limit);
-  const shown = state.timerMode === "countdown"
+  const shown = countdown
     ? state.countdownSeconds - state.elapsedSeconds
     : state.elapsedSeconds;
   timerDisplay.textContent = formatTime(shown);
-  const warning = state.timerMode === "countdown"
+  const warning = countdown
     && state.running
     && shown <= 10
     && shown > 0;
   timerDisplay.classList.toggle("is-warning", warning);
-  if (state.timerMode === "countdown" && state.running && !state.paused && elapsed >= state.countdownSeconds) {
+  if (countdown && state.running && !state.paused && elapsed >= state.countdownSeconds) {
     finishGame(true);
   }
 }
@@ -1017,11 +1037,30 @@ function stopTimer() {
   state.running = false;
 }
 
-function startGame() {
+function startGame({ skipExample = false } = {}) {
   fx()?.unlockAudio();
   cancelAnimationFrame(resultTimeRaf);
   fx()?.clear();
-  const round = generateRound();
+  stopTimer();
+  const mathIntro = state.mode === "math"
+    && state.mathConfig.mode === "default"
+    && !state.mathIntroCompleted
+    && !Object.keys(readStore(scoresKey, {}) || {}).some(key => key.startsWith("math_"));
+  state.round = {
+    mathIntro,
+    size: mathIntro ? 3 : state.size,
+    difficulty: mathIntro ? "easy" : state.difficulty,
+    timerMode: mathIntro ? "countup" : state.timerMode,
+    short: false
+  };
+  state.mathExampleActive = mathIntro && !skipExample;
+  const round = state.mathExampleActive
+    ? { sequence: [5, 3, 7], targetLabels: ["2 + 3 = ?"] }
+    : generateRound();
+  if (state.mode === "math" && !state.mathExampleActive && round.sequence.length < state.round.size ** 2) {
+    state.round.short = true;
+    state.round.size = Math.max(3, Math.ceil(Math.sqrt(round.sequence.length)));
+  }
   state.sequence = round.sequence;
   state.targetLabels = round.targetLabels;
   state.targetItems = round.targetItems || [];
@@ -1036,7 +1075,20 @@ function startGame() {
   updateTarget();
   createGrid();
   overlay.classList.add("is-hidden");
-  startTimer();
+  const message = state.mathExampleActive
+    ? "先试一道。算出上面的题，再点击答案。"
+    : state.round.mathIntro
+      ? "入门练习 · 10 以内加减"
+      : state.round.short ? `本局有 ${state.sequence.length} 道符合设置的题。` : "";
+  mathRoundHint.textContent = message;
+  mathRoundHint.classList.toggle("is-hidden", !message);
+  document.getElementById("pauseGame").disabled = state.mathExampleActive;
+  if (state.mathExampleActive) {
+    timerDisplay.textContent = "00:00";
+    timerDisplay.classList.remove("is-warning");
+  } else {
+    startTimer();
+  }
   switchView("game");
 }
 
@@ -1049,7 +1101,7 @@ function finishGame(timeout = false) {
   overlay.classList.add("is-hidden");
   timerDisplay.classList.remove("is-warning");
 
-  const capped = state.timerMode === "countdown"
+  const capped = state.round.timerMode === "countdown"
     ? Math.min(elapsed, state.countdownSeconds)
     : elapsed;
   const resultTimeValue = timeout ? state.countdownSeconds : capped;
@@ -1057,12 +1109,16 @@ function finishGame(timeout = false) {
 
   const starText = timeout ? "☆☆☆" : calculateStars(resultTimeValue, state.errors);
   const starCount = (starText.match(/★/g) || []).length;
-  const isNewBest = saveScore(resultTimeValue, state.errors, timeout);
+  if (state.round.mathIntro) {
+    state.mathIntroCompleted = true;
+    saveSettings();
+  }
+  const isNewBest = !state.round.mathIntro && saveScore(resultTimeValue, state.errors, timeout);
   // 词汇结算仅针对完成的考级对局
   const vocabOutcome = timeout ? null : recordRoundVocab();
   const growthOutcome = recordRoundGrowth({
     mode: state.mode,
-    size: state.size,
+    size: state.round.size,
     stars: starCount,
     errors: state.errors,
     timeout,
@@ -1072,7 +1128,7 @@ function finishGame(timeout = false) {
     examMasteryRates: examRoundActive() ? computeExamMasteryRates() : undefined
   });
 
-  resultTitle.textContent = timeout ? "时间到！" : "完成！";
+  resultTitle.textContent = timeout ? "时间到！" : state.round.mathIntro ? "入门练习完成！" : "完成！";
   resultErrors.textContent = state.errors;
   renderStars(starCount);
   newRecordBadge.classList.toggle("is-hidden", !isNewBest);
@@ -1099,8 +1155,9 @@ function calculateStars(time, errors) {
   return calcStars({
     time,
     errors,
-    size: state.size,
-    difficulty: state.difficulty,
+    size: state.round.size,
+    questionCount: state.round.short ? state.sequence.length : undefined,
+    difficulty: state.round.difficulty,
     mode: state.mode,
     englishStyle: state.englishStyle,
     chineseStyle: state.chineseStyle
@@ -1135,10 +1192,11 @@ function saveScore(time, errors, timeout) {
     difficulty: state.difficulty,
     date: new Date().toLocaleDateString()
   };
+  if (state.round.short) entry.questionCount = state.sequence.length;
   const bucket = scores[key] || { best: null, recent: [] };
   bucket.recent.unshift(entry);
   bucket.recent = bucket.recent.slice(0, 10);
-  const isNewBest = !timeout && (
+  const isNewBest = !timeout && !state.round.short && (
     !bucket.best
     || time < bucket.best.time
     || (time === bucket.best.time && errors < bucket.best.errors)
@@ -1206,8 +1264,9 @@ function renderRecentScores() {
   }
   recent.forEach(item => {
     const div = document.createElement("div");
-    const suffix = item.timeout ? " · 超时" : "";
-    div.textContent = `${item.date} - ${formatTime(item.time)} - 错误 ${item.errors}${suffix}`;
+    const questionCount = item.questionCount ? ` · ${item.questionCount} 题练习` : "";
+    const timeout = item.timeout ? " · 超时" : "";
+    div.textContent = `${item.date} - ${formatTime(item.time)} - 错误 ${item.errors}${questionCount}${timeout}`;
     recentScores.appendChild(div);
   });
 }
@@ -1398,6 +1457,7 @@ function leaveGame() {
   cancelAnimationFrame(resultTimeRaf);
   fx()?.clear();
   stopTimer();
+  state.mathExampleActive = false;
   state.paused = false;
   state.pausedAt = null;
   state.combo = 0;
@@ -1410,7 +1470,7 @@ function leaveGame() {
 }
 
 function restartGame() {
-  startGame();
+  startGame({ skipExample: state.round.mathIntro && !state.mathExampleActive });
 }
 
 function ensureSegmentIndicator(segmented) {
