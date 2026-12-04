@@ -132,10 +132,11 @@
         <div class="game-progress" aria-hidden="true">
           <div id="progressFill" class="game-progress-fill"></div>
         </div>
-        <p id="mathRoundHint" class="hint is-hidden" role="status"></p>
+        <p id="roundHint" class="hint is-hidden" role="status"></p>
       </div>
       <div id="grid" class="grid"></div>
       <div class="game-actions">
+        <button id="showChineseHint" class="ghost-btn is-hidden" type="button">给我提示</button>
         <button id="pauseGame" class="ghost-btn">暂停</button>
         <button id="restartGame" class="ghost-btn">重开</button>
         <button id="backHome" class="ghost-btn">返回</button>
@@ -207,7 +208,7 @@
             <option value="normal" selected>标准（错误 +2 秒）</option>
             <option value="hard">挑战（错误 +5 秒）</option>
           </select>
-          <p class="hint">数学模式下，难度同时决定运算类型：简单为加减，标准加入乘法，挑战包含除法、乘法与混合运算。</p>
+          <p class="hint">数学模式的简单档练加减，标准档加入乘法，挑战档加入除法和混合运算。汉字模式从基础字起步，标准档扩充字库，挑战档加入易混字和词语。</p>
         </div>
         <div class="form-group math-config-group">
           <label>数学出题规则</label>
@@ -336,7 +337,8 @@
         <div class="form-group">
           <label for="customChinese">自定义汉字</label>
           <textarea id="customChinese" rows="3" placeholder="每行一个，例如：狮=shi1"></textarea>
-          <p class="hint">支持「汉字=拼音」，数字声调会自动转换（如 shi1、lv4）；不写拼音的字仅用于「找相同字」模式；支持换行或逗号分隔。</p>
+          <p class="hint">每行填写一个字或词，例如「行走=xing2 zou3」。拼音按字用空格分开。请核对下方预览中的读音。只填汉字也可用于找相同字。</p>
+          <p class="hint is-hidden" id="customChinesePreview"></p>
         </div>
         <p class="hint" id="wordBankStatus"></p>
         <button id="closeSettings" class="primary-btn">完成</button>

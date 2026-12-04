@@ -374,6 +374,10 @@ test("formatTonePinyin applies numeric tone marks and preserves marked pinyin", 
   assert.equal(core.formatTonePinyin("shi6"), "");
   assert.equal(core.formatTonePinyin("bad!"), "");
   assert.equal(core.formatTonePinyin("māo1"), "");
+  assert.equal(core.formatTonePinyin("xyz"), "");
+  assert.equal(core.formatTonePinyin("húo"), "");
+  assert.equal(core.formatTonePinyin("shu\u030ci"), "");
+  assert.equal(core.formatTonePinyin("shuǐ"), "shuǐ");
 });
 
 test("parseCustomChineseEntries supports pinyin, numeric tones and legacy text", () => {
@@ -397,9 +401,12 @@ test("parseCustomChineseEntries supports pinyin, numeric tones and legacy text",
   assert.deepEqual(core.parseCustomChineseEntries("猫\n猫=māo"), [
     { text: "猫", pinyin: "māo" }
   ]);
+  assert.deepEqual(core.parseCustomChineseEntries("火车=huo3\n山=xyz\n火车=huo3 che1"), [
+    { text: "火车", pinyin: "huǒ chē" }
+  ]);
 });
 
-test("mergeChineseEntries deduplicates text and pinyin", () => {
+test("mergeChineseEntries deduplicates text and retains homophones for round selection", () => {
   const builtin = {
     animals: [
       { text: "猫", pinyin: "māo" },
@@ -429,10 +436,10 @@ test("mergeChineseEntries deduplicates text and pinyin", () => {
     { text: "猫", pinyin: "máo" },
     { text: "鸡", pinyin: "jī" },
     { text: "狗", pinyin: "gǒu" },
+    { text: "机", pinyin: "jī" },
     { text: "绿", pinyin: "lǜ" },
     { text: "狮", pinyin: "shī" }
   ]);
-  assert.equal(new Set(withPinyin.map(entry => entry.pinyin)).size, withPinyin.length);
   // 自定义未提供拼音时按整体覆盖，从拼音模式中排除
   const cleared = core.mergeChineseEntries(builtin, [{ text: "猫", pinyin: "" }], { requirePinyin: true });
   assert.equal(cleared.some(entry => entry.text === "猫"), false);
@@ -441,9 +448,10 @@ test("mergeChineseEntries deduplicates text and pinyin", () => {
 });
 
 test("generateChineseRound aligns hanzi and pinyin across both styles", () => {
-  const entries = Array.from({ length: 26 }, (_, index) => ({
+  const syllables = "a ai an ang ao ba bai ban bang bao bei ben beng bi bian biao bie bin bing bo bu ca cai can cang cao".split(" ");
+  const entries = syllables.map((syllable, index) => ({
     text: String.fromCharCode(0x4e00 + index),
-    pinyin: core.formatTonePinyin("ma" + String.fromCharCode(97 + index) + "1")
+    pinyin: core.formatTonePinyin(`${syllable}1`)
   }));
   const textToPinyin = new Map(entries.map(entry => [entry.text, entry.pinyin]));
   const pinyinSet = new Set(entries.map(entry => entry.pinyin));
@@ -469,6 +477,31 @@ test("generateChineseRound aligns hanzi and pinyin across both styles", () => {
       assert.ok(pinyinSet.has(pinyin));
     });
   }
+});
+
+test("Chinese short rounds rotate homophones and keep contextual readings", () => {
+  const entries = core.parseCustomChineseEntries("鸡=ji1\n机=ji1\n山=shan1\n行=xing2\n银行=yin2 hang2");
+  const options = { size: 3, entries, rng: () => 0.5 };
+  for (const chineseStyle of ["hanzi2pinyin", "pinyin2hanzi"]) {
+    const first = core.generateChineseRound({ ...options, chineseStyle });
+    const second = core.generateChineseRound({ ...options, chineseStyle, rotation: 1 });
+    const texts = round => chineseStyle === "hanzi2pinyin" ? round.targetLabels : round.sequence;
+    assert.deepEqual([...texts(first)].sort(), ["山", "银行", "鸡"].sort());
+    assert.deepEqual([...texts(second)].sort(), ["山", "机", "银行"].sort());
+    assert.equal(new Set(first.sequence).size, first.sequence.length);
+  }
+  const match = core.generateChineseRound(options);
+  assert.equal(match.sequence.length, entries.length);
+  assert.ok(match.sequence.includes("行"));
+});
+
+test("a preferred challenge entry appears without removing the short-round safeguards", () => {
+  const entries = core.parseCustomChineseEntries("山=shan1\n水=shui3\n火=huo3\n银行=yin2 hang2");
+  const round = core.generateChineseRound({
+    size: 1, chineseStyle: "hanzi2pinyin", entries, preferredTexts: ["银行"], rng: () => 0.5
+  });
+  assert.deepEqual(round.targetLabels, ["银行"]);
+  assert.deepEqual(round.sequence, ["yín háng"]);
 });
 
 test("scoreKeyFor isolates chinese pinyin styles", () => {
@@ -500,7 +533,7 @@ test("calculateStars relaxes time thresholds for chinese pinyin styles", () => {
   );
 });
 
-test("built-in chinese word bank has valid unique pinyin data", () => {
+test("built-in Chinese starter and challenge pools contain valid pinyin", () => {
   const fs = require("node:fs");
   const path = require("node:path");
   const vm = require("node:vm");
@@ -513,10 +546,11 @@ test("built-in chinese word bank has valid unique pinyin data", () => {
   const builtin = sandbox.window.SCHULTE_WORDS.chinese;
   const all = core.mergeChineseEntries(builtin, []);
   const withPinyin = core.mergeChineseEntries(builtin, [], { requirePinyin: true });
-  assert.equal(all.length, 98);
-  assert.equal(new Set(all.map(entry => entry.text)).size, 98);
-  assert.ok(withPinyin.length >= 90, `expected 90+ unique pinyin, got ${withPinyin.length}`);
-  assert.equal(new Set(withPinyin.map(entry => entry.pinyin)).size, withPinyin.length);
+  assert.equal(new Set(all.map(entry => entry.text)).size, all.length);
+  assert.equal(core.mergeChineseEntries(builtin.starter, [], { requirePinyin: true }).length, 12);
+  assert.equal(core.mergeChineseEntries(builtin.challenge, [], { requirePinyin: true }).length, 12);
+  assert.ok(withPinyin.some(entry => entry.text === "鸡"));
+  assert.ok(withPinyin.some(entry => entry.text === "机"));
   assert.equal(new Set(withPinyin.map(entry => entry.text)).size, withPinyin.length);
   withPinyin.forEach(entry => {
     assert.equal(core.formatTonePinyin(entry.pinyin), entry.pinyin);

@@ -545,7 +545,7 @@ body.fx-off #ambientBg::after {
   transform-origin: left center;
 }
 
-#mathRoundHint {
+#roundHint {
   width: 100%;
   margin: 0;
   color: inherit;
@@ -795,6 +795,11 @@ body.fx-off #ambientBg::after {
 
 .grid button:disabled {
   cursor: default;
+}
+
+.grid button.is-hinted {
+  outline: 2px solid var(--primary);
+  outline-offset: -3px;
 }
 
 .game-actions {
