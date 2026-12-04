@@ -40,7 +40,7 @@
 
 ### PR 1：英文分级与使用体验改进
 
-包含第 3、5、6 节剩余功能，修改运行时资源后将 `sw.js` 的 `CACHE` 从 `schulte-v4` 提升到 `schulte-v5`。
+包含第 3、5、6 节剩余功能。修改缓存中的运行时资源时，按 [回归与发布检查](#8-回归与发布检查) 从当前版本递增 `sw.js` 的 `CACHE`。
 
 ### PR 2：UI 与炫酷动效升级（✅ 已完成）
 
@@ -218,6 +218,8 @@ window.SCHULTE_WORDS = {
 
 ## 7. 自动化测试与 CI
 
+本节为待实施方案。当前可执行的测试见 [回归与发布检查](#8-回归与发布检查)。
+
 ### 7.1 测试技术选型
 
 采用 Playwright Test + Chromium：
@@ -289,18 +291,18 @@ playwright-report/
 .DS_Store
 ```
 
-README 增加本地测试命令与首次浏览器安装说明。
+Playwright 合入后，在 README 补充端到端测试命令和 Chromium 安装步骤。
 
 ## 8. 回归与发布检查
 
 每个 PR 合并前完成：
 
 - `node --check core.js`、`node --check script.js`、`node --check words.js`、`node --check sw.js`。
-- `node --test tests/core.test.js` 与 `npm test` 全部通过。
+- 运行 `node --test tests/core.test.js`，确认核心逻辑单测通过。
 - iPad 横屏 1024×768 和竖屏 768×1024 各完成一次人工冒烟。
 - 数字、数学、英文、汉字各完成一局；检查暂停、重开、超时和返回首页。
 - 使用旧版 `localStorage` 数据启动，确认设置与成绩兼容。
-- 运行时资源变化后提升 Service Worker `CACHE`，并验证二次打开能加载新资源。
+- 修改缓存中的运行时资源时，从当前版本递增 `sw.js` 的 `CACHE`，将新增离线资源加入 `ASSETS`。按 [iPad 真机与离线验证](../README.md#ipad-真机与离线验证) 检查更新和断网重开。
 - 不提交临时截图、浏览器配置、测试报告或自测临时页面。
 
 ## 9. 本阶段暂不实现

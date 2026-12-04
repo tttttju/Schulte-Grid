@@ -4,15 +4,23 @@
 
 ## 快速开始
 
-- **本地运行（推荐，支持离线缓存）**：
+- **在电脑上本地运行**：
   ```bash
   python3 -m http.server 8000
   ```
-  浏览器打开 <http://localhost:8000>；在 iPad Safari 中可通过「分享 → 添加到主屏幕」作为独立应用使用。（也可直接打开 `index.html`，但 `file://` 下离线缓存不生效。）
+  在运行命令的电脑上打开 <http://localhost:8000>。直接打开 `index.html` 也可试玩，验证离线缓存时请使用上面的本机服务。
 - **运行单元测试**（需要 Node.js 18+）：
   ```bash
   node --test tests/core.test.js
   ```
+
+## iPad 真机与离线验证
+
+1. **预览界面。** 让 iPad 和电脑连接同一局域网。保持上面的本地服务器运行，在 iPad Safari 打开 `http://电脑的局域网IP:8000/`，例如 `http://192.168.1.10:8000/`。
+2. **准备 HTTPS 测试站点。** Service Worker 需要安全上下文。做真机离线验证时，把站点文件原样部署到 iPad 可访问的 HTTPS 静态站点，再用 Safari 打开该网址。[Service Worker 安全上下文规范](https://w3c.github.io/ServiceWorker/#secure-context)
+3. **安装到主屏幕。** 在 Safari 中选择「共享 → 添加到主屏幕」。如果看到「作为网页 App 打开」，请将其打开，再点「添加」。[Apple iPad 使用手册](https://support.apple.com/zh-hans/guide/ipad/ipadc602b75b/ipados)
+4. **验证离线重开。** 保持联网，从主屏幕打开网页 App 并完成一局。退出 App，关闭 Wi-Fi 和蜂窝数据（如有），再从主屏幕打开，确认能完成一局并看到结算。
+5. **验证缓存更新。** 先用旧版完成一次离线重开，再在同一测试网址发布新版资源及提升了 `CACHE` 的 `sw.js`。保留原有站点数据，恢复联网并打开 App，待页面加载后退出再打开。确认能看到新版的界面或行为变化，再断网重开并完成一局。
 
 ## 功能与规则
 
