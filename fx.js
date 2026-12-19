@@ -12,9 +12,9 @@
     : { matches: false };
 
   const THEME_COLORS = {
-    aurora: ["#6366f1", "#8b5cf6", "#22d3ee", "#f472b6", "#fbbf24"],
-    neon: ["#22d3ee", "#818cf8", "#e879f9", "#38bdf8", "#a78bfa"],
-    eyecare: ["#4a7c59", "#6b9b76", "#d6a73c", "#a3b18a"]
+    aurora: ["#4c3d99", "#25224b", "#e5f572", "#c8c1b2", "#8a7ec8"],
+    neon: ["#e4c77b", "#ecebe4", "#5c6d8c", "#a88f54", "#323d52"],
+    eyecare: ["#3f6d4f", "#2c473b", "#dedb92", "#9fb3a0"]
   };
 
   let dpr = 1;
@@ -93,6 +93,7 @@
       piece.y += piece.vy * delta;
       piece.vy += piece.gravity * delta;
       piece.rotation += piece.spin * delta;
+      piece.flip += piece.flipSpeed * delta;
       const alpha = Math.min(1, (piece.ttl - piece.life) / 420);
       drawConfetti(piece, alpha);
       return true;
@@ -110,8 +111,6 @@
     ctx.save();
     ctx.globalAlpha = Math.max(0, alpha);
     ctx.fillStyle = particle.color;
-    ctx.shadowColor = particle.color;
-    ctx.shadowBlur = 10;
     ctx.beginPath();
     ctx.arc(particle.x, particle.y, particle.size, 0, Math.PI * 2);
     ctx.fill();
@@ -119,12 +118,11 @@
   }
 
   function drawRing(particle, alpha) {
+    const soft = alpha * alpha;
     ctx.save();
-    ctx.globalAlpha = Math.max(0, alpha * 0.8);
+    ctx.globalAlpha = Math.max(0, soft * 0.55);
     ctx.strokeStyle = particle.color;
-    ctx.lineWidth = Math.max(1.5, particle.lineWidth * (0.4 + alpha));
-    ctx.shadowColor = particle.color;
-    ctx.shadowBlur = 14;
+    ctx.lineWidth = Math.max(1, particle.lineWidth * (0.35 + soft * 0.65));
     ctx.beginPath();
     ctx.arc(particle.x, particle.y, particle.radius, 0, Math.PI * 2);
     ctx.stroke();
@@ -132,10 +130,12 @@
   }
 
   function drawConfetti(piece, alpha) {
+    const flipScale = Math.max(0.12, Math.abs(Math.cos(piece.flip)));
     ctx.save();
     ctx.globalAlpha = Math.max(0, alpha);
     ctx.translate(piece.x, piece.y);
     ctx.rotate(piece.rotation);
+    ctx.scale(flipScale, 1);
     ctx.fillStyle = piece.color;
     ctx.fillRect(-piece.width / 2, -piece.height / 2, piece.width, piece.height);
     ctx.restore();
@@ -169,7 +169,7 @@
       radius: 8,
       startRadius: 8,
       growth: 46,
-      lineWidth: 2.4,
+      lineWidth: 2,
       color: colors[0],
       life: 0,
       ttl: 20
@@ -188,10 +188,12 @@
         vx: (Math.random() - 0.5) * 2.2,
         vy: 2.2 + Math.random() * 3.2,
         gravity: 0.045,
-        width: 5 + Math.random() * 6,
-        height: 8 + Math.random() * 8,
+        width: 4 + Math.random() * 3,
+        height: 12 + Math.random() * 8,
         rotation: Math.random() * Math.PI * 2,
         spin: (Math.random() - 0.5) * 0.32,
+        flip: Math.random() * Math.PI * 2,
+        flipSpeed: 0.08 + Math.random() * 0.1,
         color: colors[i % colors.length],
         life: 0,
         ttl: 2050 + Math.random() * 350
@@ -267,8 +269,8 @@
 
   function playError(soundOn) {
     if (!soundOn) return;
-    tone(196, 0, 0.12, "sawtooth", 0.1);
-    tone(147, 0.09, 0.16, "sawtooth", 0.09);
+    tone(196, 0, 0.1, "triangle", 0.07);
+    tone(156, 0.08, 0.16, "triangle", 0.06);
   }
 
   function playChord(soundOn) {

@@ -6,7 +6,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="舒尔特方格" />
-  <meta name="theme-color" content="#4f6ef7" />
+  <meta name="theme-color" content="#f4f1ea" />
   <meta name="description" content="舒尔特方格注意力训练游戏，支持数字、数学、英文、汉字四种模式。" />
   <title>舒尔特方格 - iPad 版</title>
   <link rel="manifest" href="manifest.json" />
@@ -121,18 +121,27 @@
 
     <section id="gameView" class="view">
       <div class="game-header">
+        <div class="game-header-top">
+          <span id="gameMeta" class="game-meta">数字 · 4×4</span>
+          <div id="comboBadge" class="combo-badge" hidden>COMBO ×3</div>
+        </div>
         <div class="game-target" aria-live="polite">
           目标：<span id="targetValue">1</span>
         </div>
-        <div id="comboBadge" class="combo-badge" hidden>COMBO ×3</div>
+        <p id="roundHint" class="hint is-hidden" role="status"></p>
         <div class="game-info">
-          <span id="timerDisplay">00:00</span>
-          <span>错误：<span id="errorCount">0</span></span>
+          <span class="game-info-item">
+            <span class="game-info-label">用时</span>
+            <span id="timerDisplay" class="game-info-value">00:00</span>
+          </span>
+          <span class="game-info-item">
+            <span class="game-info-label">错误</span>
+            <span id="errorCount" class="game-info-value">0</span>
+          </span>
         </div>
         <div class="game-progress" aria-hidden="true">
           <div id="progressFill" class="game-progress-fill"></div>
         </div>
-        <p id="roundHint" class="hint is-hidden" role="status"></p>
       </div>
       <div id="grid" class="grid"></div>
       <div class="game-actions">
@@ -147,20 +156,44 @@
       <div class="card">
         <div class="result-heading">
           <h2 id="resultTitle">完成！</h2>
-          <span id="newRecordBadge" class="new-record is-hidden">新纪录</span>
         </div>
         <div class="result-summary">
-          <p>用时：<span id="resultTime">00:00</span></p>
-          <p>错误：<span id="resultErrors">0</span></p>
-          <p class="result-stars-row">星星奖励：<span id="resultStars" class="result-stars" aria-label="3 颗星"></span></p>
+          <div class="result-summary-top">
+            <span id="resultMeta" class="result-meta">数字 · 4×4 · 标准</span>
+            <span id="newRecordBadge" class="new-record is-hidden">NEW BEST · 新纪录</span>
+          </div>
+          <div class="result-summary-main">
+            <div class="result-time-wrap">
+              <span class="result-time-label">用时</span>
+              <span id="resultTime">00:00</span>
+            </div>
+            <span id="resultStars" class="result-stars" aria-label="3 颗星"></span>
+          </div>
           <p id="resultVocabStats" class="result-vocab-stats is-hidden"></p>
+          <div class="result-metrics">
+            <div class="result-metric">
+              <span>错误次数</span>
+              <strong id="resultErrors">0</strong>
+            </div>
+            <div class="result-metric">
+              <span>最高连击</span>
+              <strong id="resultMaxCombo">0</strong>
+            </div>
+            <div class="result-metric">
+              <span>本局 XP</span>
+              <strong id="resultXpMetric">+0</strong>
+            </div>
+          </div>
         </div>
-        <button id="playAgain" class="primary-btn">再玩一次</button>
+        <div class="result-actions">
+          <button id="playAgain" class="primary-btn">再来一局</button>
+          <button id="backHomeFromResult" class="ghost-btn">返回首页</button>
+        </div>
         <div id="resultGrowth" class="result-growth">
-          <div id="resultLevelUp" class="level-up-banner is-hidden">🎉 升级啦！</div>
+          <div id="resultLevelUp" class="level-up-banner is-hidden"></div>
           <div class="result-growth-head">
             <span id="resultPointsTotal" class="result-xp-gain">+0 XP</span>
-            <span id="resultLevelLabel" class="result-level-label">🌱 Lv.1 专注萌芽</span>
+            <span id="resultLevelLabel" class="result-level-label">Lv.1 专注萌芽</span>
           </div>
           <div id="resultPointsBreakdown" class="xp-breakdown"></div>
           <div class="growth-progress-track" aria-hidden="true">
@@ -170,180 +203,191 @@
           <div id="resultNewBadges" class="result-new-badges is-hidden"></div>
         </div>
         <div id="recentScores" class="recent-scores"></div>
-        <button id="backHomeFromResult" class="ghost-btn">返回首页</button>
       </div>
     </section>
 
     <section id="settingsView" class="view">
       <div class="card">
         <h2>设置</h2>
-        <div class="form-group">
-          <label>音效</label>
-          <label class="switch">
-            <input id="soundToggle" type="checkbox" checked />
-            <span class="slider"></span>
-          </label>
-        </div>
-        <div class="form-group">
-          <label>界面主题</label>
-          <div class="segmented theme-segmented" role="tablist" aria-label="界面主题">
-            <button class="segmented-btn is-active" role="tab" aria-selected="true" data-theme="aurora">🌈 流光极光</button>
-            <button class="segmented-btn" role="tab" aria-selected="false" data-theme="neon">🚀 星际霓虹</button>
-            <button class="segmented-btn" role="tab" aria-selected="false" data-theme="eyecare">🌿 柔和护眼</button>
+        <div class="settings-section">
+          <h3 class="settings-section-title">感官与主题</h3>
+          <div class="form-group">
+            <label>音效</label>
+            <label class="switch">
+              <input id="soundToggle" type="checkbox" checked />
+              <span class="slider"></span>
+            </label>
           </div>
-          <p class="hint">柔和护眼采用低对比暖色纸感配色，并自动关闭背景流光与强闪光特效。</p>
-        </div>
-        <div class="form-group">
-          <label>炫酷动效</label>
-          <label class="switch">
-            <input id="fxToggle" type="checkbox" checked />
-            <span class="slider"></span>
-          </label>
-          <p class="hint">控制粒子、礼花、连击光晕、震屏与背景漂移；关闭后保留基础按键反馈与轻量过渡。</p>
-        </div>
-        <div class="form-group">
-          <label>难度</label>
-          <select id="difficultySelect">
-            <option value="easy">简单（无错误罚时）</option>
-            <option value="normal" selected>标准（错误 +2 秒）</option>
-            <option value="hard">挑战（错误 +5 秒）</option>
-          </select>
-          <p class="hint">数学模式的简单档练加减，标准档加入乘法，挑战档加入除法和混合运算。汉字模式从基础字起步，标准档扩充字库，挑战档加入易混字和词语。</p>
-        </div>
-        <div class="form-group math-config-group">
-          <label>数学出题规则</label>
-          <div class="segmented math-mode-segmented" role="tablist" aria-label="数学出题规则">
-            <button class="segmented-btn is-active" role="tab" aria-selected="true" data-math-mode="default">默认（跟随难度）</button>
-            <button class="segmented-btn" role="tab" aria-selected="false" data-math-mode="custom">自定义（小学范围）</button>
+          <div class="form-group">
+            <label>界面主题</label>
+            <div class="segmented theme-segmented" role="tablist" aria-label="界面主题">
+              <button class="segmented-btn is-active" role="tab" aria-selected="true" data-theme="aurora"><span class="theme-swatch theme-swatch-aurora" aria-hidden="true"></span>纸墨靛蓝</button>
+              <button class="segmented-btn" role="tab" aria-selected="false" data-theme="neon"><span class="theme-swatch theme-swatch-neon" aria-hidden="true"></span>午夜墨砚</button>
+              <button class="segmented-btn" role="tab" aria-selected="false" data-theme="eyecare"><span class="theme-swatch theme-swatch-eyecare" aria-hidden="true"></span>林间纸页</button>
+            </div>
+            <p class="hint">纸墨靛蓝为暖纸底配靛蓝墨字；午夜墨砚为暗色夜读配色；林间纸页采用低对比暖纸配色，并自动关闭粒子与闪动特效。</p>
           </div>
-          <p class="hint">默认模式跟随上方「难度」；自定义模式可单独设置运算类型、数值上限与进阶选项，成绩单独记录。</p>
-          <div id="mathCustomPanel" class="math-custom-panel is-hidden">
-            <div class="math-preset-row" role="group" aria-label="年级预设">
-              <button class="chip-btn math-preset" type="button" data-math-preset="grade12">1–2 年级</button>
-              <button class="chip-btn math-preset" type="button" data-math-preset="grade23">2–3 年级</button>
-              <button class="chip-btn math-preset" type="button" data-math-preset="grade34">3–4 年级</button>
-              <button class="chip-btn math-preset" type="button" data-math-preset="grade46">4–6 年级</button>
-            </div>
-            <div class="math-config-block">
-              <span class="math-config-label">运算类型</span>
-              <div class="math-op-row" role="group" aria-label="运算类型">
-                <button class="chip-btn is-active" type="button" data-math-op="add" aria-pressed="true">加法</button>
-                <button class="chip-btn is-active" type="button" data-math-op="sub" aria-pressed="true">减法</button>
-                <button class="chip-btn" type="button" data-math-op="mul" aria-pressed="false">乘法</button>
-                <button class="chip-btn" type="button" data-math-op="div" aria-pressed="false">除法</button>
-                <button class="chip-btn" type="button" data-math-op="mixed" aria-pressed="false">混合运算</button>
-              </div>
-            </div>
-            <div class="math-config-block math-number-row">
-              <label for="mathMaxNumber">数值上限</label>
-              <select id="mathMaxNumber">
-                <option value="10">10 以内</option>
-                <option value="20">20 以内</option>
-                <option value="50">50 以内</option>
-                <option value="100" selected>100 以内</option>
-                <option value="200">200 以内</option>
-              </select>
-            </div>
-            <div class="math-toggle-row">
-              <span>混合运算含括号</span>
-              <label class="switch">
-                <input id="mathParentheses" type="checkbox" />
-                <span class="slider"></span>
-              </label>
-            </div>
-            <div class="math-toggle-row">
-              <span>含一位小数凑整</span>
-              <label class="switch">
-                <input id="mathDecimal" type="checkbox" />
-                <span class="slider"></span>
-              </label>
-            </div>
-            <p class="hint math-status" id="mathConfigStatus" aria-live="polite"></p>
-            <div class="math-preview">
-              <div class="math-preview-head">
-                <span>例题预览</span>
-                <button id="mathPreviewRefresh" class="ghost-btn small" type="button">换一批</button>
-              </div>
-              <div id="mathPreview" class="math-preview-list"></div>
-            </div>
+          <div class="form-group">
+            <label>炫酷动效</label>
+            <label class="switch">
+              <input id="fxToggle" type="checkbox" checked />
+              <span class="slider"></span>
+            </label>
+            <p class="hint">控制粒子、礼花、按键弹跳与震屏；关闭后保留基础按键反馈与轻量过渡。</p>
           </div>
         </div>
-        <div class="form-group english-config-group">
-          <label>英文词汇范围</label>
-          <div class="segmented english-mode-segmented" role="tablist" aria-label="英文词汇范围">
-            <button class="segmented-btn is-active" role="tab" aria-selected="true" data-english-config-mode="default">默认（跟随难度）</button>
-            <button class="segmented-btn" role="tab" aria-selected="false" data-english-config-mode="exam">考级词汇（KET / PET）</button>
+        <div class="settings-section">
+          <h3 class="settings-section-title">训练与学科规则</h3>
+          <div class="form-group">
+            <label>难度</label>
+            <select id="difficultySelect">
+              <option value="easy">简单（无错误罚时）</option>
+              <option value="normal" selected>标准（错误 +2 秒）</option>
+              <option value="hard">挑战（错误 +5 秒）</option>
+            </select>
+            <p class="hint">数学模式的简单档练加减，标准档加入乘法，挑战档加入除法和混合运算。汉字模式从基础字起步，标准档扩充字库，挑战档加入易混字和词语。</p>
           </div>
-          <p class="hint">默认模式沿用当前词库与难度；考级模式按 KET / PET 词表选词，所有难度都出单词，成绩单独记录。</p>
-          <div id="englishExamPanel" class="math-custom-panel english-exam-panel is-hidden">
-            <div class="math-config-block">
-              <span class="math-config-label">考级词表</span>
-              <div class="math-op-row" role="group" aria-label="考级词表">
-                <button class="chip-btn is-active" type="button" data-exam-list="ket" aria-pressed="true">KET</button>
-                <button class="chip-btn" type="button" data-exam-list="pet" aria-pressed="false">PET（含 KET）</button>
+          <div class="form-group math-config-group">
+            <label>数学出题规则</label>
+            <div class="segmented math-mode-segmented" role="tablist" aria-label="数学出题规则">
+              <button class="segmented-btn is-active" role="tab" aria-selected="true" data-math-mode="default">默认（跟随难度）</button>
+              <button class="segmented-btn" role="tab" aria-selected="false" data-math-mode="custom">自定义（小学范围）</button>
+            </div>
+            <p class="hint">默认模式跟随上方「难度」；自定义模式可单独设置运算类型、数值上限与进阶选项，成绩单独记录。</p>
+            <div id="mathCustomPanel" class="math-custom-panel is-hidden">
+              <div class="math-preset-row" role="group" aria-label="年级预设">
+                <button class="chip-btn math-preset" type="button" data-math-preset="grade12">1–2 年级</button>
+                <button class="chip-btn math-preset" type="button" data-math-preset="grade23">2–3 年级</button>
+                <button class="chip-btn math-preset" type="button" data-math-preset="grade34">3–4 年级</button>
+                <button class="chip-btn math-preset" type="button" data-math-preset="grade46">4–6 年级</button>
+              </div>
+              <div class="math-config-block">
+                <span class="math-config-label">运算类型</span>
+                <div class="math-op-row" role="group" aria-label="运算类型">
+                  <button class="chip-btn is-active" type="button" data-math-op="add" aria-pressed="true">加法</button>
+                  <button class="chip-btn is-active" type="button" data-math-op="sub" aria-pressed="true">减法</button>
+                  <button class="chip-btn" type="button" data-math-op="mul" aria-pressed="false">乘法</button>
+                  <button class="chip-btn" type="button" data-math-op="div" aria-pressed="false">除法</button>
+                  <button class="chip-btn" type="button" data-math-op="mixed" aria-pressed="false">混合运算</button>
+                </div>
+              </div>
+              <div class="math-config-block math-number-row">
+                <label for="mathMaxNumber">数值上限</label>
+                <select id="mathMaxNumber">
+                  <option value="10">10 以内</option>
+                  <option value="20">20 以内</option>
+                  <option value="50">50 以内</option>
+                  <option value="100" selected>100 以内</option>
+                  <option value="200">200 以内</option>
+                </select>
+              </div>
+              <div class="math-toggle-row">
+                <span>混合运算含括号</span>
+                <label class="switch">
+                  <input id="mathParentheses" type="checkbox" />
+                  <span class="slider"></span>
+                </label>
+              </div>
+              <div class="math-toggle-row">
+                <span>含一位小数凑整</span>
+                <label class="switch">
+                  <input id="mathDecimal" type="checkbox" />
+                  <span class="slider"></span>
+                </label>
+              </div>
+              <p class="hint math-status" id="mathConfigStatus" aria-live="polite"></p>
+              <div class="math-preview">
+                <div class="math-preview-head">
+                  <span>例题预览</span>
+                  <button id="mathPreviewRefresh" class="ghost-btn small" type="button">换一批</button>
+                </div>
+                <div id="mathPreview" class="math-preview-list"></div>
               </div>
             </div>
-            <div class="math-config-block math-number-row">
-              <label for="examUnitFrom">起始单元</label>
-              <select id="examUnitFrom"></select>
+          </div>
+          <div class="form-group english-config-group">
+            <label>英文词汇范围</label>
+            <div class="segmented english-mode-segmented" role="tablist" aria-label="英文词汇范围">
+              <button class="segmented-btn is-active" role="tab" aria-selected="true" data-english-config-mode="default">默认（跟随难度）</button>
+              <button class="segmented-btn" role="tab" aria-selected="false" data-english-config-mode="exam">考级词汇（KET / PET）</button>
             </div>
-            <div class="math-config-block math-number-row">
-              <label for="examUnitTo">结束单元</label>
-              <select id="examUnitTo"></select>
-            </div>
-            <div class="exam-progress">
-              <div class="exam-progress-label">
-                <span>掌握进度</span>
-                <span id="examProgressText">已掌握 0 / 0（0%）</span>
+            <p class="hint">默认模式沿用当前词库与难度；考级模式按 KET / PET 词表选词，所有难度都出单词，成绩单独记录。</p>
+            <div id="englishExamPanel" class="math-custom-panel english-exam-panel is-hidden">
+              <div class="math-config-block">
+                <span class="math-config-label">考级词表</span>
+                <div class="math-op-row" role="group" aria-label="考级词表">
+                  <button class="chip-btn is-active" type="button" data-exam-list="ket" aria-pressed="true">KET</button>
+                  <button class="chip-btn" type="button" data-exam-list="pet" aria-pressed="false">PET（含 KET）</button>
+                </div>
               </div>
-              <div class="exam-progress-track" role="img" aria-label="词汇掌握进度">
-                <div id="examProgressNew" class="exam-progress-seg is-new"></div>
-                <div id="examProgressLearning" class="exam-progress-seg is-learning"></div>
-                <div id="examProgressMastered" class="exam-progress-seg is-mastered"></div>
+              <div class="math-config-block math-number-row">
+                <label for="examUnitFrom">起始单元</label>
+                <select id="examUnitFrom"></select>
               </div>
-              <p class="hint" id="examProgressLegend">未学 0 · 学习中 0 · 已掌握 0</p>
-            </div>
-            <div class="math-toggle-row">
-              <span>智能复习</span>
-              <label class="switch">
-                <input id="examReview" type="checkbox" checked />
-                <span class="slider"></span>
-              </label>
-              <p class="hint exam-review-hint">开启后优先安排到期复习词与新词；关闭后按单元顺序轮换出现次数最少的词。</p>
-            </div>
-            <div class="math-preview">
-              <div class="math-preview-head">
-                <span>例词预览</span>
-                <button id="examPreviewRefresh" class="ghost-btn small" type="button">换一批</button>
+              <div class="math-config-block math-number-row">
+                <label for="examUnitTo">结束单元</label>
+                <select id="examUnitTo"></select>
               </div>
-              <div id="examPreview" class="math-preview-list"></div>
+              <div class="exam-progress">
+                <div class="exam-progress-label">
+                  <span>掌握进度</span>
+                  <span id="examProgressText">已掌握 0 / 0（0%）</span>
+                </div>
+                <div class="exam-progress-track" role="img" aria-label="词汇掌握进度">
+                  <div id="examProgressNew" class="exam-progress-seg is-new"></div>
+                  <div id="examProgressLearning" class="exam-progress-seg is-learning"></div>
+                  <div id="examProgressMastered" class="exam-progress-seg is-mastered"></div>
+                </div>
+                <p class="hint" id="examProgressLegend">未学 0 · 学习中 0 · 已掌握 0</p>
+              </div>
+              <div class="math-toggle-row">
+                <span>智能复习</span>
+                <label class="switch">
+                  <input id="examReview" type="checkbox" checked />
+                  <span class="slider"></span>
+                </label>
+                <p class="hint exam-review-hint">开启后优先安排到期复习词与新词；关闭后按单元顺序轮换出现次数最少的词。</p>
+              </div>
+              <div class="math-preview">
+                <div class="math-preview-head">
+                  <span>例词预览</span>
+                  <button id="examPreviewRefresh" class="ghost-btn small" type="button">换一批</button>
+                </div>
+                <div id="examPreview" class="math-preview-list"></div>
+              </div>
+              <p class="hint math-status" id="examConfigStatus" aria-live="polite"></p>
+              <button id="resetVocab" class="ghost-btn danger full-width" type="button">重置词汇进度</button>
             </div>
-            <p class="hint math-status" id="examConfigStatus" aria-live="polite"></p>
-            <button id="resetVocab" class="ghost-btn danger full-width" type="button">重置词汇进度</button>
+          </div>
+          <div class="form-group">
+            <label>英文大小写</label>
+            <select id="caseSelect">
+              <option value="upper" selected>大写</option>
+              <option value="lower">小写</option>
+            </select>
           </div>
         </div>
-        <div class="form-group">
-          <label>英文大小写</label>
-          <select id="caseSelect">
-            <option value="upper" selected>大写</option>
-            <option value="lower">小写</option>
-          </select>
+        <div class="settings-section">
+          <h3 class="settings-section-title">自定义词库</h3>
+          <div class="form-group">
+            <label for="customEnglish">自定义英文单词</label>
+            <textarea id="customEnglish" rows="3" placeholder="每行一个，例如：rocket=火箭|🚀"></textarea>
+            <p class="hint">支持「单词=中文」「单词=中文|emoji」或「单词 emoji」（如 rocket=火箭|🚀）；不写中文/图标的词仅用于「找相同词」；支持换行或逗号分隔。</p>
+          </div>
+          <div class="form-group">
+            <label for="customChinese">自定义汉字</label>
+            <textarea id="customChinese" rows="3" placeholder="每行一个，例如：狮=shi1"></textarea>
+            <p class="hint">每行填写一个字或词，例如「行走=xing2 zou3」。拼音按字用空格分开。请核对下方预览中的读音。只填汉字也可用于找相同字。</p>
+            <p class="hint is-hidden" id="customChinesePreview"></p>
+          </div>
+          <p class="hint" id="wordBankStatus"></p>
         </div>
-        <div class="form-group">
-          <label for="customEnglish">自定义英文单词</label>
-          <textarea id="customEnglish" rows="3" placeholder="每行一个，例如：rocket=火箭|🚀"></textarea>
-          <p class="hint">支持「单词=中文」「单词=中文|emoji」或「单词 emoji」（如 rocket=火箭|🚀）；不写中文/图标的词仅用于「找相同词」；支持换行或逗号分隔。</p>
+        <div class="settings-section">
+          <h3 class="settings-section-title">数据管理</h3>
+          <button id="clearScores" class="ghost-btn danger full-width">清除成绩记录</button>
+          <button id="resetGrowth" class="ghost-btn danger full-width">重置成长与徽章</button>
         </div>
-        <div class="form-group">
-          <label for="customChinese">自定义汉字</label>
-          <textarea id="customChinese" rows="3" placeholder="每行一个，例如：狮=shi1"></textarea>
-          <p class="hint">每行填写一个字或词，例如「行走=xing2 zou3」。拼音按字用空格分开。请核对下方预览中的读音。只填汉字也可用于找相同字。</p>
-          <p class="hint is-hidden" id="customChinesePreview"></p>
-        </div>
-        <p class="hint" id="wordBankStatus"></p>
         <button id="closeSettings" class="primary-btn">完成</button>
-        <button id="clearScores" class="ghost-btn danger full-width">清除成绩记录</button>
-        <button id="resetGrowth" class="ghost-btn danger full-width">重置成长与徽章</button>
       </div>
     </section>
   </main>
@@ -403,6 +447,7 @@
   <script src="words.js"></script>
   <script src="english-levels.js"></script>
   <script src="word-icons.js"></script>
+  <script src="ui-icons.js"></script>
   <script src="core.js"></script>
   <script src="fx.js"></script>
   <script src="script.js"></script>
