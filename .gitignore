@@ -5,6 +5,7 @@ node_modules/
 dist/
 coverage/
 *.log
+scripts/gen-audio/build/
 
 # 本地环境
 .env
@@ -16,3 +17,6 @@ coverage/
 Thumbs.db
 .vscode/
 .idea/
+
+# Python
+__pycache__/

@@ -157,8 +157,10 @@
 | `english-levels.js` | KET / PET 考级词汇表（按话题排序，含可选 Emoji 配图，单元切分与校验规则见文档） |
 | `word-icons.js` | 内联 SVG 图标字典（离线可用，用于 Emoji 表达不佳的词） |
 | `core.js` | 纯核心逻辑（序列/算式/英语与汉字对局生成、数学自定义规则、词条合并与声调转换、视觉键去重、计时计算、星级评定、主题迁移、音阶频率、成绩键） |
-| `fx.js` | Canvas 粒子/礼花与 Web Audio 音效引擎（空闲时不启动动画循环） |
+| `fx.js` | Canvas 粒子/礼花与 Web Audio 音效引擎（空闲时不启动动画循环），含预生成发音音频播放与系统朗读回退 |
 | `script.js` | 视图控制、DOM 交互、主题/HUD/连击、数学设置联动、本地存储与特效调度 |
+| `audio/` | 预生成发音音频 mp3（`en/`、`zh/`、`letter/`，文件名与 `core.js` 的 `speechAudioUrl` 同规则；缺失时自动回退系统朗读，见 `doc/OFFLINE_AUDIO_PLAN.md`） |
+| `scripts/gen-audio/` | 音频生成与质检脚本（维护者本机运行，非构建步骤；需自录参考音色，见目录内 `refs/README.md`） |
 | `tests/core.test.js` | 核心逻辑单元测试 |
 | `doc/` | 项目文档目录（入口见 [`doc/README.md`](doc/README.md)：统一进度跟踪与各功能实现方案） |
 | `.gitignore` | Git 忽略规则（依赖、构建产物、编辑器与系统临时文件） |

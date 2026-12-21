@@ -24,6 +24,7 @@
 | ✅ 已完成 | 暂停遮罩支持直接重开（`#overlayRestart`） | 详见第 6 节 |
 | ✅ 已完成 | 游戏机制综合优化（P0–P2） | 经典常亮模式、0.1s 计时精度、5×5 星级与挑战/连击 XP 平衡、本局易错复盘卡、跨模式提示、25 字汉字 starter、超时词汇结算、每日 3 局目标、中段与学科/单元徽章（18 枚）、离线 TTS 朗读；`CACHE` 升级至 `schulte-v19` |
 | ⬜ 待实现 | Playwright E2E 自动化测试与 GitHub Actions CI | 详见第 7 节 |
+| 🚧 进行中 | 离线发音音频（F5-TTS 预生成 + 系统朗读回退） | 详见第 10 节与 [doc/OFFLINE_AUDIO_PLAN.md](OFFLINE_AUDIO_PLAN.md)：播放链路、生成流水线与 Phase 1 音频 210 条（~1.1 MB）已落地，`CACHE` 升级至 `schulte-v20`；待真机验收、字母试听与自录音色统一 |
 
 ## 1. 目标与基线
 
@@ -327,3 +328,28 @@ Playwright 合入后，在 README 补充端到端测试命令和 Chromium 安装
 - 成绩趋势图、账号、云同步与多设备数据共享。
 - 完整键盘导航、焦点管理和系统性无障碍审计。
 - 按数学题型分别标定更精细的星级时间阈值。
+
+## 10. 离线发音音频（🚧 Phase 1 已生成，待真机验收）
+
+按 [doc/OFFLINE_AUDIO_PLAN.md](OFFLINE_AUDIO_PLAN.md) 实施，当前进度：
+
+**已完成（2026-12-21）：**
+
+- 播放链路：`core.js` 新增 `speechAudioUrl(kind, key)`（路径编码与文件名同规则，非法 key 返回 `null`）；`fx.js` 新增 `playClip` / `preloadClip`，`stopSpeech()` 同时停音频与 `speechSynthesis`；`script.js` 朗读优先播放预生成音频、缺失或失败回退系统 TTS，开局对本局目标键预载；设置页文案更新；`sw.js` `CACHE` → `schulte-v20`（音频按需入缓存，不进 `ASSETS`）。全部纳入单元测试（61 例全绿）。
+- 生成流水线入库：`scripts/gen-audio/` 下 `extract_corpus.js`（语料提取 + `--batch` 组装）、`run_batch.sh`（seed 42 基线生成、增量跳过、ffmpeg 统一转 mp3 单声道 32 kbps；`find` 管道内 ffmpeg 必须 `-nostdin`，否则会吞掉管道字节流截断文件名）、`trim_letters.py`（字母引导句裁尾词）、`regen_by_asr.py`（QC 驱动多种子重生成）、`qc_check.py`（ffprobe 全量体检 + 可选 `--asr-cmd` ASR 回环）。
+- 参考音色：维护者自录前暂以公有领域录音代替（`refs/README.md` 有来源与许可记录）——英文为 LibriVox《Peter Rabbit》朗读片段、中文为 LibriVox 鲁迅《朝花夕拾》朗读片段；后续自录后覆盖同名文件全量重生成即可。
+- **Phase 1 音频已生成并提交**：`audio/` 共 210 条（en 49 / zh 135 / letter 26），约 1.1 MB；`scripts/gen-audio/seed_map.json` 记录每条实际采用的 seed（多数为 42，QC 换种子重生成条目单独记录）保证可复现。
+
+**质检结论（ffprobe 全量通过；ASR 回环使用 whisper，见下）:**
+
+- ffprobe 体检 210/210 通过（时长 0.3–3.0 s、体积、单声道 mp3）。
+- Whisper（small/medium）对孤立 <1.5 s 单词/单字听写幻觉率高，逐条回环仅作「高精度接受」判据：不匹配 → 换 seed（1–11）重生成再验，多 seed 仍失败的英文词改用「`The word is X.` 引导句合成 + 按 Whisper 词级时间戳裁尾词」（box 曾因固定 +0.10 s 容差裁掉尾音 /s/，已改为裁到音频结尾）。
+- 中文单字以**整序列拼接听写**复核：135 字序列识别与词库逐字基本一致，差异几乎全部为同音字（虹→红、城→橙、脆→翠、素→速等，读音实际正确）；whisper 无提示时对孤立声调字倾向别字（用 `initial_prompt` 可纠正识别），声调精度需人耳复核。
+- 字母 26 条经引导句裁剪后时长 0.36–0.5 s，ASR 对孤立字母不可靠，**全部待人工试听**（方案 PR 3）。
+
+**待完成：**
+
+1. 维护者试听抽查（重点：字母 26 条、英文 `ball/box/cloud/car/kite` 等 QC 重生成条目、汉字声调），不达标条目按 `build/manual_review.json` 流程重生成。
+2. 维护者自录参考音色（`refs/README.md`），替换后全量重生成以统一音色。
+3. iPad 真机验收方案第 11 节（断网重开、开关静音、回退朗读、点对节奏）。
+4. Phase 2（KET/PET 增量 3,062 条）在 Phase 1 真机验收后进行。

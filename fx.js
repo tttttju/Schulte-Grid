@@ -302,7 +302,89 @@
       && typeof window.SpeechSynthesisUtterance === "function";
   }
 
+  /* ---------------- 预生成发音音频（audio/ 目录 mp3） ---------------- */
+
+  let currentClip = null;
+  const preloaders = new Set();
+  const PRELOAD_LIMIT = 48;
+
+  function stopClip() {
+    if (!currentClip) return;
+    try {
+      currentClip.pause();
+      currentClip.currentTime = 0;
+    } catch (error) {
+      // 音频元素异常不应影响游戏
+    }
+    currentClip = null;
+  }
+
+  // 播放预生成音频；加载或播放失败时回调 onFail，由调用方回退系统 TTS
+  function playClip(url, enabled = true, onFail = null) {
+    if (!enabled || !url) {
+      if (onFail) onFail();
+      return;
+    }
+    if (typeof window === "undefined" || typeof window.Audio !== "function") {
+      if (onFail) onFail();
+      return;
+    }
+    stopClip();
+    let audio;
+    try {
+      audio = new window.Audio(url);
+    } catch (error) {
+      currentClip = null;
+      if (onFail) onFail();
+      return;
+    }
+    currentClip = audio;
+    audio.addEventListener("error", () => {
+      if (currentClip === audio) currentClip = null;
+      if (onFail) onFail();
+    }, { once: true });
+    audio.addEventListener("ended", () => {
+      if (currentClip === audio) currentClip = null;
+    }, { once: true });
+    try {
+      const playing = audio.play();
+      if (playing && typeof playing.catch === "function") {
+        playing.catch(() => {
+          // 自动播放被拒或解码失败时回退系统 TTS
+          if (currentClip === audio) currentClip = null;
+          if (onFail) onFail();
+        });
+      }
+    } catch (error) {
+      if (currentClip === audio) currentClip = null;
+      if (onFail) onFail();
+    }
+  }
+
+  // 开局预热：后台拉取音频文件，成功响应会被 Service Worker 按需缓存
+  function preloadClip(url) {
+    if (!url || preloaders.size >= PRELOAD_LIMIT) return;
+    if (typeof window === "undefined" || typeof window.Audio !== "function") return;
+    try {
+      const audio = new window.Audio();
+      audio.preload = "auto";
+      let done = false;
+      const release = () => {
+        if (done) return;
+        done = true;
+        preloaders.delete(url);
+      };
+      preloaders.add(url);
+      audio.addEventListener("canplaythrough", release, { once: true });
+      audio.addEventListener("error", release, { once: true });
+      audio.src = url;
+    } catch (error) {
+      preloaders.delete(url);
+    }
+  }
+
   function stopSpeech() {
+    stopClip();
     if (!speechSupported()) return;
     try {
       window.speechSynthesis.cancel();
@@ -338,6 +420,8 @@
     playTimeout,
     speechSupported,
     speak,
+    playClip,
+    preloadClip,
     stopSpeech
   };
 })(window);

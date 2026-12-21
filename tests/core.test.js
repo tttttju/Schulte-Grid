@@ -1517,3 +1517,58 @@ test("built-in english level tables satisfy exam data rules", () => {
   // 全部词条能被 normalize 接受
   assert.equal(core.mergeEnglishEntries({ all: merged }, []).length, merged.length);
 });
+
+test("speechAudioUrl builds encoded clip paths for every kind", () => {
+  assert.equal(core.speechAudioUrl("en", "apple"), "audio/en/apple.mp3");
+  assert.equal(core.speechAudioUrl("en", "APPLE"), "audio/en/apple.mp3");
+  assert.equal(core.speechAudioUrl("en", "don't"), "audio/en/don%27t.mp3");
+  assert.equal(core.speechAudioUrl("en", "t-shirt"), "audio/en/t-shirt.mp3");
+  assert.equal(core.speechAudioUrl("zh", "银行"), "audio/zh/%E9%93%B6%E8%A1%8C.mp3");
+  assert.equal(core.speechAudioUrl("letter", "a"), "audio/letter/a.mp3");
+  assert.equal(core.speechAudioUrl("letter", "z"), "audio/letter/z.mp3");
+});
+
+test("speechAudioUrl rejects invalid keys instead of guessing", () => {
+  assert.equal(core.speechAudioUrl("en", ""), null);
+  assert.equal(core.speechAudioUrl("en", "  "), null);
+  assert.equal(core.speechAudioUrl("en", "bad word"), null);
+  assert.equal(core.speechAudioUrl("en", "a/b"), null);
+  assert.equal(core.speechAudioUrl("en", "你好"), null);
+  assert.equal(core.speechAudioUrl("zh", ""), null);
+  assert.equal(core.speechAudioUrl("zh", "a b"), null);
+  assert.equal(core.speechAudioUrl("zh", "银行/x"), null);
+  assert.equal(core.speechAudioUrl("letter", "ab"), null);
+  assert.equal(core.speechAudioUrl("letter", "AB"), null);
+  assert.equal(core.speechAudioUrl("letter", ""), null);
+  assert.equal(core.speechAudioUrl("unknown", "apple"), null);
+  assert.equal(core.speechAudioUrl("en", null), null);
+  assert.equal(core.speechAudioUrl("en", 42), null);
+});
+
+test("every built-in word, hanzi and letter resolves to a unique clip path", () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const vm = require("node:vm");
+  const sandbox = { window: {} };
+  vm.runInNewContext(
+    fs.readFileSync(path.join(__dirname, "..", "words.js"), "utf8"),
+    sandbox,
+    { filename: "words.js" }
+  );
+  const bank = sandbox.window.SCHULTE_WORDS;
+
+  const items = [
+    ...bank.english.common.map(entry => ({ kind: "en", key: entry.word.toLowerCase() })),
+    ...Object.values(bank.chinese).flat().map(entry => ({ kind: "zh", key: entry.text })),
+    ...Array.from({ length: 26 }, (_, index) => ({
+      kind: "letter",
+      key: String.fromCharCode(97 + index)
+    }))
+  ];
+
+  const urls = items.map(item => core.speechAudioUrl(item.kind, item.key));
+  urls.forEach(url => assert.match(url, /^audio\/(en|zh|letter)\/[^/?#]+\.mp3$/));
+  // 词条共 212 条；「灯」「门」在词库中重复出现，去重后 210 个文件名互不冲突
+  assert.equal(items.length, 212);
+  assert.equal(new Set(urls).size, 210);
+});

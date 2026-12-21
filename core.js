@@ -1125,6 +1125,23 @@
     };
   }
 
+  // 预生成发音音频路径：文件名 = encodeURIComponent(key)，生成脚本（scripts/gen-audio/）
+  // 与运行时共用同一编码规则，无需维护 manifest。key 非法时返回 null，调用方回退系统 TTS。
+  const SPEECH_AUDIO_PATTERNS = {
+    en: /^[a-z'-]+$/,
+    zh: /^[\u4e00-\u9fff]{1,8}$/,
+    letter: /^[a-z]$/
+  };
+
+  function speechAudioUrl(kind, key) {
+    const value = typeof key === "string" ? key.trim().toLowerCase() : "";
+    if (!SPEECH_AUDIO_PATTERNS[kind] || !value) return null;
+    if (!SPEECH_AUDIO_PATTERNS[kind].test(value)) return null;
+    // encodeURIComponent 不会编码撇号，与命名规范保持一致补编码为 %27
+    const encoded = encodeURIComponent(value).replace(/'/g, "%27");
+    return `audio/${kind}/${encoded}.mp3`;
+  }
+
   function formatTime(seconds) {
     const safe = Math.max(0, Math.floor(seconds));
     const min = String(Math.floor(safe / 60)).padStart(2, "0");
@@ -1656,6 +1673,7 @@
     generateChineseRound,
     mathExpressionFor,
     buildTargetLabels,
+    speechAudioUrl,
     formatTime,
     formatTimePrecise,
     formatScoreDate,

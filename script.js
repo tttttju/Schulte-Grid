@@ -1043,6 +1043,50 @@ function getConfirmSpeech(index) {
   return null;
 }
 
+// 解析语音对应的预生成音频路径（audio/ 目录）；拼音或自定义词条等无音频返回 null
+function resolveSpeechClipUrl(speech) {
+  if (!speech) return null;
+  const text = String(speech.text || "").trim();
+  const lang = String(speech.lang || "");
+  const speechAudioUrl = window.SchulteCore?.speechAudioUrl;
+  if (typeof speechAudioUrl !== "function") return null;
+  if (lang.startsWith("zh")) {
+    return speechAudioUrl("zh", text) || null;
+  }
+  const key = text.toLowerCase();
+  // 简单难度的找相同词是单个字母，对应字母表音频
+  if (/^[a-z]$/.test(key)) {
+    return speechAudioUrl("letter", key) || null;
+  }
+  return speechAudioUrl("en", key) || null;
+}
+
+// 优先播放预生成音频，缺失或加载失败时回退系统 TTS
+function speakSpeech(speech) {
+  if (!speech) return;
+  const clipUrl = resolveSpeechClipUrl(speech);
+  if (clipUrl) {
+    fx()?.playClip(clipUrl, true, () => fx()?.speak(speech.text, speech.lang, true));
+    return;
+  }
+  fx()?.speak(speech.text, speech.lang, true);
+}
+
+// 开局预热：后台预载本局全部目标的音频，在线时顺带写入 Service Worker 按需缓存
+function preloadRoundSpeech() {
+  if (!state.speechOn || state.exampleActive) return;
+  const seen = new Set();
+  for (let index = 0; index < state.sequence.length; index++) {
+    [getPromptSpeech(index), getConfirmSpeech(index)].forEach(speech => {
+      const url = resolveSpeechClipUrl(speech);
+      if (url && !seen.has(url)) {
+        seen.add(url);
+        fx()?.preloadClip(url);
+      }
+    });
+  }
+}
+
 function handleCellClick(button) {
   if (state.exampleActive) {
     if (button.dataset.value === String(state.sequence[0])) startGame({ skipExample: true });
@@ -1085,8 +1129,7 @@ function handleCellClick(button) {
     updateProgress();
     updateComboUI();
     if (state.speechOn) {
-      const confirmSpeech = getConfirmSpeech(completedIndex);
-      if (confirmSpeech) fx()?.speak(confirmSpeech.text, confirmSpeech.lang, true);
+      speakSpeech(getConfirmSpeech(completedIndex));
     }
     if (state.currentIndex >= state.sequence.length) {
       // 最后一格交给结算和弦，避免与普通音阶音重叠
@@ -1223,10 +1266,12 @@ function updateTarget() {
 
   const promptSpeech = getPromptSpeech(state.currentIndex);
   if (speakTargetBtn) {
-    speakTargetBtn.classList.toggle("is-hidden", !promptSpeech || !fx()?.speechSupported());
+    const canSpeak = Boolean(promptSpeech)
+      && (Boolean(resolveSpeechClipUrl(promptSpeech)) || Boolean(fx()?.speechSupported()));
+    speakTargetBtn.classList.toggle("is-hidden", !canSpeak);
   }
   if (state.speechOn && !state.exampleActive && promptSpeech) {
-    fx()?.speak(promptSpeech.text, promptSpeech.lang, true);
+    speakSpeech(promptSpeech);
   }
 }
 
@@ -1357,6 +1402,7 @@ function startGame({ skipExample = false } = {}) {
   state.paused = false;
   state.pausedAt = null;
   errorCount.textContent = "0";
+  preloadRoundSpeech();
   if (penaltyFlash) penaltyFlash.classList.add("is-hidden");
   resetHud();
   updateTarget();
@@ -2181,7 +2227,7 @@ function setupControls() {
   if (speakTargetBtn) {
     speakTargetBtn.addEventListener("click", () => {
       const promptSpeech = getPromptSpeech(state.currentIndex);
-      if (promptSpeech) fx()?.speak(promptSpeech.text, promptSpeech.lang, true);
+      if (promptSpeech) speakSpeech(promptSpeech);
     });
   }
   document.getElementById("pauseGame").addEventListener("click", pauseGame);
