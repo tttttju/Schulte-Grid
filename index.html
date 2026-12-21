@@ -87,6 +87,7 @@
             <input id="countdownSeconds" type="number" min="10" max="300" value="60" />
           </div>
         </div>
+        <p id="homeRuleSummary" class="home-rule-summary"></p>
         <button id="startGame" class="primary-btn">开始数字训练</button>
       </div>
 
@@ -103,8 +104,9 @@
             </div>
           </div>
           <div class="growth-meta">
+            <span id="growthDailyPill" class="growth-pill">今日 0/3</span>
             <span id="growthStreakPill" class="growth-pill">🔥 0 天</span>
-            <span id="growthBadgePill" class="growth-pill">🏅 0/11</span>
+            <span id="growthBadgePill" class="growth-pill">🏅 0/18</span>
             <span class="growth-chevron" aria-hidden="true">›</span>
           </div>
         </div>
@@ -127,12 +129,21 @@
         </div>
         <div class="game-target" aria-live="polite">
           目标：<span id="targetValue">1</span>
+          <button id="speakTargetBtn" class="speak-btn is-hidden" type="button" aria-label="朗读当前目标" title="朗读">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+              <path d="M4.5 9.5h3l4-3.5v12l-4-3.5h-3v-5Z"></path>
+              <path d="M15 9.2a4 4 0 0 1 0 5.6M17.6 6.8a7.5 7.5 0 0 1 0 10.4"></path>
+            </svg>
+          </button>
         </div>
         <p id="roundHint" class="hint is-hidden" role="status"></p>
         <div class="game-info">
           <span class="game-info-item">
             <span class="game-info-label">用时</span>
-            <span id="timerDisplay" class="game-info-value">00:00</span>
+            <span class="game-info-value-wrap">
+              <span id="timerDisplay" class="game-info-value">00:00</span>
+              <span id="penaltyFlash" class="penalty-flash is-hidden" aria-hidden="true"></span>
+            </span>
           </span>
           <span class="game-info-item">
             <span class="game-info-label">错误</span>
@@ -145,7 +156,7 @@
       </div>
       <div id="grid" class="grid"></div>
       <div class="game-actions">
-        <button id="showChineseHint" class="ghost-btn is-hidden" type="button">给我提示</button>
+        <button id="showRoundHint" class="ghost-btn is-hidden" type="button">给我提示</button>
         <button id="pauseGame" class="ghost-btn">暂停</button>
         <button id="restartGame" class="ghost-btn">重开</button>
         <button id="backHome" class="ghost-btn">返回</button>
@@ -189,6 +200,10 @@
           <button id="playAgain" class="primary-btn">再来一局</button>
           <button id="backHomeFromResult" class="ghost-btn">返回首页</button>
         </div>
+        <div id="resultMistakes" class="result-mistakes is-hidden">
+          <h3>本局易错复盘</h3>
+          <div id="resultMistakeList" class="result-mistake-list"></div>
+        </div>
         <div id="resultGrowth" class="result-growth">
           <div id="resultLevelUp" class="level-up-banner is-hidden"></div>
           <div class="result-growth-head">
@@ -219,6 +234,14 @@
             </label>
           </div>
           <div class="form-group">
+            <label>语音朗读（离线 TTS）</label>
+            <label class="switch">
+              <input id="speechToggle" type="checkbox" />
+              <span class="slider"></span>
+            </label>
+            <p class="hint">开启后在英文与汉字模式中自动朗读单词或汉字（看图找词与看字找拼音在点对后朗读，避免剧透答案）。</p>
+          </div>
+          <div class="form-group">
             <label>界面主题</label>
             <div class="segmented theme-segmented" role="tablist" aria-label="界面主题">
               <button class="segmented-btn is-active" role="tab" aria-selected="true" data-theme="aurora"><span class="theme-swatch theme-swatch-aurora" aria-hidden="true"></span>纸墨靛蓝</button>
@@ -246,6 +269,14 @@
               <option value="hard">挑战（错误 +5 秒）</option>
             </select>
             <p class="hint">数学模式的简单档练加减，标准档加入乘法，挑战档加入除法和混合运算。汉字模式从基础字起步，标准档扩充字库，挑战档加入易混字和词语。</p>
+          </div>
+          <div class="form-group">
+            <label>点对后格面</label>
+            <div class="segmented" role="tablist" aria-label="点对后格面">
+              <button class="segmented-btn is-active" role="tab" aria-selected="true" data-cell-mode="fade">点对消隐（默认）</button>
+              <button class="segmented-btn" role="tab" aria-selected="false" data-cell-mode="classic">经典常亮（防排除法）</button>
+            </div>
+            <p class="hint">点对消隐适合低龄儿童，进度清晰；经典常亮还原传统舒尔特方格，点对后保持格面不变，避免后半盘靠排除法蒙选。</p>
           </div>
           <div class="form-group math-config-group">
             <label>数学出题规则</label>
@@ -396,6 +427,7 @@
     <div class="overlay-card">
       <p id="overlayText">已暂停</p>
       <button id="resumeGame" class="primary-btn">继续</button>
+      <button id="overlayRestart" class="ghost-btn full-width">重新开始</button>
       <button id="overlayBackHome" class="ghost-btn full-width">返回首页</button>
     </div>
   </div>
@@ -414,6 +446,7 @@
           <div class="growth-progress-track" aria-hidden="true">
             <div id="growthModalXpFill" class="growth-progress-fill"></div>
           </div>
+          <span id="growthModalDaily" class="growth-xp-sub">今日目标：0 / 3 局</span>
         </div>
       </div>
       <div class="growth-stats-row">
@@ -431,7 +464,7 @@
         </div>
         <div class="growth-stat-item">
           <strong id="growthStatStreak">0 天</strong>
-          <span>连续练习</span>
+          <span id="growthStatStreakLabel">连续练习</span>
         </div>
       </div>
       <div class="growth-badges-head">

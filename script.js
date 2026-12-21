@@ -9,6 +9,7 @@ const {
   normalizeEnglishConfig,
   normalizeEnglishStyle,
   normalizeChineseStyle,
+  splitExamUnits,
   getExamScope,
   selectExamWords,
   normalizeVocabProgress,
@@ -25,11 +26,14 @@ const {
   generateChineseRound: buildChineseRound,
   buildTargetLabels: buildLabels,
   formatTime,
+  formatTimePrecise,
+  formatScoreDate,
   elapsedMilliseconds: calcElapsedMilliseconds,
   calculateStars: calcStars,
   scoreKeyFor: buildScoreKey,
   GROWTH_BADGES,
   normalizeGrowthProfile,
+  getDailyGoalProgress,
   getLevelInfo,
   applyRoundToGrowthProfile
 } = window.SchulteCore;
@@ -50,7 +54,9 @@ const state = {
   englishStyle: "match",
   chineseStyle: "match",
   case: "upper",
+  cellMode: "fade",
   soundOn: true,
+  speechOn: false,
   theme: "aurora",
   fxOn: true,
   customEnglish: [],
@@ -61,6 +67,7 @@ const state = {
   examWords: [],
   examRoles: [],
   targetErrorSet: new Set(),
+  targetHintSet: new Set(),
   currentIndex: 0,
   errors: 0,
   combo: 0,
@@ -84,15 +91,20 @@ const views = {
 
 const grid = document.getElementById("grid");
 const roundHint = document.getElementById("roundHint");
-const chineseHintButton = document.getElementById("showChineseHint");
+const roundHintButton = document.getElementById("showRoundHint");
+const speakTargetBtn = document.getElementById("speakTargetBtn");
 const targetValue = document.getElementById("targetValue");
 const timerDisplay = document.getElementById("timerDisplay");
+const penaltyFlash = document.getElementById("penaltyFlash");
 const errorCount = document.getElementById("errorCount");
 const overlay = document.getElementById("overlay");
 const overlayText = document.getElementById("overlayText");
 
+const homeRuleSummary = document.getElementById("homeRuleSummary");
 const bestStats = document.getElementById("bestStats");
 const recentScores = document.getElementById("recentScores");
+const resultMistakes = document.getElementById("resultMistakes");
+const resultMistakeList = document.getElementById("resultMistakeList");
 const resultTitle = document.getElementById("resultTitle");
 const resultMeta = document.getElementById("resultMeta");
 const resultTime = document.getElementById("resultTime");
@@ -111,6 +123,7 @@ const growthLevel = document.getElementById("growthLevel");
 const growthTitle = document.getElementById("growthTitle");
 const growthXpText = document.getElementById("growthXpText");
 const growthXpFill = document.getElementById("growthXpFill");
+const growthDailyPill = document.getElementById("growthDailyPill");
 const growthStreakPill = document.getElementById("growthStreakPill");
 const growthBadgePill = document.getElementById("growthBadgePill");
 
@@ -127,10 +140,12 @@ const growthModalIcon = document.getElementById("growthModalIcon");
 const growthModalLevel = document.getElementById("growthModalLevel");
 const growthModalXpText = document.getElementById("growthModalXpText");
 const growthModalXpFill = document.getElementById("growthModalXpFill");
+const growthModalDaily = document.getElementById("growthModalDaily");
 const growthStatRounds = document.getElementById("growthStatRounds");
 const growthStatStars = document.getElementById("growthStatStars");
 const growthStatPerfect = document.getElementById("growthStatPerfect");
 const growthStatStreak = document.getElementById("growthStatStreak");
+const growthStatStreakLabel = document.getElementById("growthStatStreakLabel");
 const growthBadgeCount = document.getElementById("growthBadgeCount");
 const growthBadgeGrid = document.getElementById("growthBadgeGrid");
 
@@ -141,6 +156,7 @@ const parentAccess = document.getElementById("parentAccess");
 let longPressTimer = null;
 let targetPopTimer = null;
 let shakeTimer = null;
+let penaltyFlashTimer = null;
 let resultTimeRaf = null;
 let mathStatusTimer = null;
 
@@ -407,7 +423,7 @@ function recordRoundVocab() {
     touched.add(word);
     let hadError = false;
     for (let check = 0; check < completed; check++) {
-      if (words[check] === word && state.targetErrorSet.has(check)) {
+      if (words[check] === word && (state.targetErrorSet.has(check) || state.targetHintSet.has(check))) {
         hadError = true;
         break;
       }
@@ -439,7 +455,14 @@ function computeExamMasteryRates() {
   const tables = new Map(getEnglishLevels().map(table => [table.id, table]));
   const ketWords = tables.get("ket") ? tables.get("ket").words : [];
   const petWords = tables.get("pet") ? tables.get("pet").words : [];
-  return { ket: rate(ketWords), pet: rate([...ketWords, ...petWords]) };
+  const allWords = [...ketWords, ...petWords];
+  const hasMasteredUnit = splitExamUnits(allWords, EXAM_UNIT_SIZE).some(
+    unit => unit.length > 0 && unit.every(entry => {
+      const record = progress.words[entry.word];
+      return record && record.s >= 5;
+    })
+  );
+  return { ket: rate(ketWords), pet: rate(allWords), hasMasteredUnit };
 }
 
 function examListLabel() {
@@ -706,6 +729,7 @@ function applyChineseStyleToUI() {
 function loadSettings() {
   const saved = readStore(settingsKey, {});
   state.soundOn = saved.soundOn ?? true;
+  state.speechOn = saved.speechOn === true;
   state.difficulty = saved.difficulty ?? "normal";
   state.mathConfig = normalizeMathConfig(saved.mathConfig);
   state.mathIntroCompleted = saved.mathIntroCompleted === true;
@@ -722,6 +746,7 @@ function loadSettings() {
     return [style, Number.isSafeInteger(count) && count >= 0 ? count : 0];
   }));
   state.case = saved.case ?? "upper";
+  state.cellMode = saved.cellMode === "classic" ? "classic" : "fade";
   state.theme = normalizeTheme(saved);
   state.fxOn = typeof saved.fxOn === "boolean" ? saved.fxOn : !prefersReducedMotion();
   state.countdownSeconds = clampCountdownSeconds(saved.countdownSeconds ?? 60);
@@ -741,6 +766,7 @@ function applyTheme() {
 
 function applySettingsToUI() {
   document.getElementById("soundToggle").checked = state.soundOn;
+  document.getElementById("speechToggle").checked = state.speechOn;
   document.getElementById("difficultySelect").value = state.difficulty;
   document.getElementById("caseSelect").value = state.case;
   document.getElementById("fxToggle").checked = state.fxOn;
@@ -754,6 +780,12 @@ function applySettingsToUI() {
     setActive(themeButtons, activeTheme);
   }
 
+  const cellModeButtons = document.querySelectorAll(".segmented-btn[data-cell-mode]");
+  const activeCellMode = [...cellModeButtons].find(button => button.dataset.cellMode === state.cellMode);
+  if (activeCellMode) {
+    setActive(cellModeButtons, activeCellMode);
+  }
+
   applyTheme();
   applyMathConfigToUI();
   applyEnglishConfigToUI();
@@ -761,13 +793,34 @@ function applySettingsToUI() {
   applyChineseStyleToUI();
   updateCustomWordStatus();
   updateExamSummary();
+  renderHomeRuleSummary();
+}
+
+function renderHomeRuleSummary() {
+  if (!homeRuleSummary) return;
+  const parts = [];
+  const diffLabel = DIFFICULTY_LABEL[state.difficulty] || "标准";
+  const penalty = ERROR_PENALTY_SECONDS[state.difficulty] ?? 0;
+  const penaltyText = penalty > 0
+    ? (state.timerMode === "countdown" ? `错误 -${penalty}秒` : `错误 +${penalty}秒`)
+    : "无错误罚时";
+  parts.push(`${diffLabel}难度（${penaltyText}）`);
+  if (state.mode === "math" && state.mathConfig.mode === "custom") {
+    parts.push(`自定义数学 · ${state.mathConfig.maxNumber} 以内`);
+  } else if (state.mode === "english" && state.englishConfig.mode === "exam") {
+    parts.push(`${examListLabel()} 考级`);
+  }
+  parts.push(state.cellMode === "classic" ? "经典常亮" : "点对消隐");
+  homeRuleSummary.textContent = `当前规则：${parts.join(" · ")}`;
 }
 
 function saveSettings() {
   writeStore(settingsKey, {
     soundOn: state.soundOn,
+    speechOn: state.speechOn,
     difficulty: state.difficulty,
     case: state.case,
+    cellMode: state.cellMode,
     theme: state.theme,
     eyeCare: state.theme === "eyecare",
     fxOn: state.fxOn,
@@ -837,20 +890,20 @@ function renderStars(count) {
 function animateResultTime(targetSeconds) {
   cancelAnimationFrame(resultTimeRaf);
   if (!state.fxOn || prefersReducedMotion()) {
-    resultTime.textContent = formatTime(targetSeconds);
+    resultTime.textContent = formatTimePrecise(targetSeconds);
     return;
   }
   const start = performance.now();
   const duration = 450;
-  resultTime.textContent = "00:00";
+  resultTime.textContent = "00:00.0";
   const frame = (now) => {
     const progress = Math.min(1, (now - start) / duration);
     const eased = 1 - Math.pow(1 - progress, 3);
-    resultTime.textContent = formatTime(Math.round(targetSeconds * eased));
+    resultTime.textContent = formatTimePrecise(targetSeconds * eased);
     if (progress < 1) {
       resultTimeRaf = requestAnimationFrame(frame);
     } else {
-      resultTime.textContent = formatTime(targetSeconds);
+      resultTime.textContent = formatTimePrecise(targetSeconds);
     }
   };
   resultTimeRaf = requestAnimationFrame(frame);
@@ -937,6 +990,59 @@ function createGrid() {
   });
 }
 
+function flashPenalty(seconds) {
+  if (!penaltyFlash || !seconds) return;
+  const sign = state.round?.timerMode === "countdown" ? "-" : "+";
+  penaltyFlash.textContent = `${sign}${seconds}s`;
+  penaltyFlash.classList.remove("is-hidden");
+  penaltyFlash.style.animation = "none";
+  void penaltyFlash.offsetWidth;
+  penaltyFlash.style.animation = "";
+  clearTimeout(penaltyFlashTimer);
+  penaltyFlashTimer = setTimeout(() => {
+    penaltyFlash.classList.add("is-hidden");
+  }, 780);
+}
+
+function roundSupportsHint() {
+  if (state.mode === "chinese" || state.mode === "math") return true;
+  if (state.mode === "english") {
+    return state.englishStyle !== "match" || state.englishConfig.mode === "exam";
+  }
+  return false;
+}
+
+function getPromptSpeech(index) {
+  const label = state.targetLabels[index];
+  if (!label) return null;
+  if (state.mode === "english") {
+    if (state.englishStyle === "match" || state.englishStyle === "en2zh") {
+      return { text: String(label).toLowerCase(), lang: "en-US" };
+    }
+    if (state.englishStyle === "zh2en") {
+      return { text: String(label), lang: "zh-CN" };
+    }
+    return null;
+  }
+  if (state.mode === "chinese" && state.chineseStyle === "match") {
+    return { text: String(label), lang: "zh-CN" };
+  }
+  return null;
+}
+
+function getConfirmSpeech(index) {
+  const answer = state.sequence[index];
+  const label = state.targetLabels[index];
+  if (state.mode === "english" && (state.englishStyle === "zh2en" || state.englishStyle === "img2en") && answer) {
+    return { text: String(answer).toLowerCase(), lang: "en-US" };
+  }
+  if (state.mode === "chinese" && state.chineseStyle !== "match") {
+    const hanzi = state.chineseStyle === "hanzi2pinyin" ? label : answer;
+    if (hanzi) return { text: String(hanzi), lang: "zh-CN" };
+  }
+  return null;
+}
+
 function handleCellClick(button) {
   if (state.exampleActive) {
     if (button.dataset.value === String(state.sequence[0])) startGame({ skipExample: true });
@@ -947,30 +1053,41 @@ function handleCellClick(button) {
   const expected = state.sequence[state.currentIndex];
   const value = button.dataset.value;
   if (`${value}` === `${expected}`) {
+    const completedIndex = state.currentIndex;
     const rect = button.getBoundingClientRect();
     state.currentIndex += 1;
-    if (state.mode === "chinese") {
-      state.round.targetMistakes = 0;
-      button.classList.remove("is-hinted");
-      chineseHintButton.classList.add("is-hidden");
-      setRoundHint(state.round.message);
-    }
+    state.round.targetMistakes = 0;
+    grid.querySelectorAll(".is-hinted").forEach(cell => cell.classList.remove("is-hinted"));
+    roundHintButton.classList.add("is-hidden");
+    setRoundHint(state.round.message);
     state.combo += 1;
     if (state.combo > state.maxCombo) {
       state.maxCombo = state.combo;
     }
     button.classList.add("correct");
-    button.disabled = true;
-    setTimeout(() => {
-      if (button.isConnected) {
-        button.classList.add("completed");
-      }
-    }, 180);
+    if (state.cellMode === "classic") {
+      setTimeout(() => {
+        if (button.isConnected) {
+          button.classList.remove("correct");
+        }
+      }, 220);
+    } else {
+      button.disabled = true;
+      setTimeout(() => {
+        if (button.isConnected) {
+          button.classList.add("completed");
+        }
+      }, 180);
+    }
     if (state.fxOn) {
       fx()?.burstParticles(rect.left + rect.width / 2, rect.top + rect.height / 2, state.theme);
     }
     updateProgress();
     updateComboUI();
+    if (state.speechOn) {
+      const confirmSpeech = getConfirmSpeech(completedIndex);
+      if (confirmSpeech) fx()?.speak(confirmSpeech.text, confirmSpeech.lang, true);
+    }
     if (state.currentIndex >= state.sequence.length) {
       // 最后一格交给结算和弦，避免与普通音阶音重叠
       finishGame();
@@ -981,17 +1098,18 @@ function handleCellClick(button) {
   } else {
     state.errors += 1;
     errorCount.textContent = state.errors;
-    // 记录当前目标词发生过点错，供结算词汇掌握度使用
+    // 记录当前目标发生过点错，供结算词汇掌握度与错题复盘使用
     state.targetErrorSet.add(state.currentIndex);
     const penalty = ERROR_PENALTY_SECONDS[state.round.difficulty] ?? 0;
     if (penalty > 0) {
       state.penaltyMs += penalty * 1000;
+      flashPenalty(penalty);
       updateTimerDisplay();
     }
     if (!state.running) return;
-    if (state.mode === "chinese") {
+    if (roundSupportsHint()) {
       state.round.targetMistakes += 1;
-      if (state.round.targetMistakes === 2) chineseHintButton.classList.remove("is-hidden");
+      if (state.round.targetMistakes === 2) roundHintButton.classList.remove("is-hidden");
     }
     state.combo = 0;
     updateComboUI();
@@ -1101,6 +1219,14 @@ function updateTarget() {
     container.classList.add("is-popping");
     clearTimeout(targetPopTimer);
     targetPopTimer = setTimeout(() => container.classList.remove("is-popping"), 220);
+  }
+
+  const promptSpeech = getPromptSpeech(state.currentIndex);
+  if (speakTargetBtn) {
+    speakTargetBtn.classList.toggle("is-hidden", !promptSpeech || !fx()?.speechSupported());
+  }
+  if (state.speechOn && !state.exampleActive && promptSpeech) {
+    fx()?.speak(promptSpeech.text, promptSpeech.lang, true);
   }
 }
 
@@ -1227,9 +1353,11 @@ function startGame({ skipExample = false } = {}) {
   state.errors = 0;
   state.maxCombo = 0;
   state.targetErrorSet = new Set();
+  state.targetHintSet = new Set();
   state.paused = false;
   state.pausedAt = null;
   errorCount.textContent = "0";
+  if (penaltyFlash) penaltyFlash.classList.add("is-hidden");
   resetHud();
   updateTarget();
   createGrid();
@@ -1243,7 +1371,7 @@ function startGame({ skipExample = false } = {}) {
     state.round.message = `本局练习 ${state.sequence.length} 题。`;
   }
   setRoundHint(state.round.message);
-  chineseHintButton.classList.add("is-hidden");
+  roundHintButton.classList.add("is-hidden");
   document.getElementById("pauseGame").disabled = state.exampleActive;
   if (state.exampleActive) {
     timerDisplay.textContent = "00:00";
@@ -1260,7 +1388,7 @@ function startGame({ skipExample = false } = {}) {
 
 function finishGame(timeout = false) {
   if (!state.running) return;
-  const elapsed = Math.floor(elapsedMilliseconds() / 1000);
+  const elapsedPrecise = Math.round(elapsedMilliseconds() / 100) / 10;
   stopTimer();
   state.paused = false;
   state.pausedAt = null;
@@ -1268,10 +1396,10 @@ function finishGame(timeout = false) {
   timerDisplay.classList.remove("is-warning");
 
   const capped = state.round.timerMode === "countdown"
-    ? Math.min(elapsed, state.countdownSeconds)
-    : elapsed;
+    ? Math.min(elapsedPrecise, state.countdownSeconds)
+    : elapsedPrecise;
   const resultTimeValue = timeout ? state.countdownSeconds : capped;
-  state.elapsedSeconds = capped;
+  state.elapsedSeconds = Math.floor(capped);
 
   const starText = timeout ? "☆☆☆" : calculateStars(resultTimeValue, state.errors);
   const starCount = (starText.match(/★/g) || []).length;
@@ -1281,11 +1409,12 @@ function finishGame(timeout = false) {
     saveSettings();
   }
   const isNewBest = !state.round.intro && saveScore(resultTimeValue, state.errors, timeout);
-  // 词汇结算仅针对完成的考级对局
-  const vocabOutcome = timeout ? null : recordRoundVocab();
+  // 超时也结算已完成词的 SRS 进度，避免浪费学习记录
+  const vocabOutcome = recordRoundVocab();
   const growthOutcome = recordRoundGrowth({
     mode: state.mode,
     size: state.round.size,
+    difficulty: state.round.difficulty,
     stars: starCount,
     errors: state.errors,
     timeout,
@@ -1302,6 +1431,7 @@ function finishGame(timeout = false) {
   renderStars(starCount);
   newRecordBadge.classList.toggle("is-hidden", !isNewBest);
   animateResultTime(resultTimeValue);
+  renderResultMistakes();
   renderResultGrowth(growthOutcome);
   renderVocabStats(vocabOutcome);
   updateExamSummary();
@@ -1359,6 +1489,7 @@ function saveScore(time, errors, timeout) {
     errors,
     timeout,
     difficulty: state.difficulty,
+    playedAt: Date.now(),
     date: new Date().toLocaleDateString()
   };
   if (state.round.short) entry.questionCount = state.sequence.length;
@@ -1415,7 +1546,7 @@ function renderBestStats() {
     }
     title.textContent = `${displayLabel} · ${bucketLabel}${timerSuffix}`;
     const detail = document.createElement("div");
-    detail.textContent = `${formatTime(record.time)} / 错误 ${record.errors}`;
+    detail.textContent = `${formatTimePrecise(record.time)} / 错误 ${record.errors}`;
     card.append(title, detail);
     bestStats.appendChild(card);
   });
@@ -1437,7 +1568,7 @@ function renderRecentScores() {
     const questionCount = item.questionCount ? ` · ${item.questionCount} 题练习` : "";
     const timeout = item.timeout ? " · 超时" : "";
     const hint = item.usedHint ? " · 使用提示" : "";
-    div.textContent = `${item.date} - ${formatTime(item.time)} - 错误 ${item.errors}${questionCount}${hint}${timeout}`;
+    div.textContent = `${formatScoreDate(item)} - ${formatTimePrecise(item.time)} - 错误 ${item.errors}${questionCount}${hint}${timeout}`;
     recentScores.appendChild(div);
   });
 }
@@ -1466,14 +1597,70 @@ function recordRoundGrowth(round) {
 
 function renderGrowthBanner(profile = loadGrowthProfile()) {
   const info = getLevelInfo(profile.totalPoints);
+  const daily = getDailyGoalProgress(profile);
   growthBanner.classList.toggle("first-session", profile.totalPoints === 0);
   setIconContent(growthIcon, levelIconKey(info.level), info.icon);
   growthLevel.textContent = `Lv.${info.level}`;
   growthTitle.textContent = info.title;
   growthXpText.textContent = `${info.pointsIntoLevel} / ${info.pointsForNextLevel} XP`;
   growthXpFill.style.width = `${Math.round(info.progress * 100)}%`;
+  if (growthDailyPill) {
+    growthDailyPill.textContent = daily.achieved
+      ? `今日达成 ✓`
+      : `今日 ${daily.completed}/${daily.target}`;
+    growthDailyPill.classList.toggle("is-done", daily.achieved);
+  }
   appendIconLabel(growthStreakPill, "streak", `${profile.streakDays} 天`, "🔥");
   appendIconLabel(growthBadgePill, "badge", `${profile.badges.length}/${GROWTH_BADGES.length}`, "🏅");
+}
+
+function renderResultMistakes() {
+  if (!resultMistakes || !resultMistakeList) return;
+  resultMistakeList.innerHTML = "";
+  const indices = [...state.targetErrorSet].sort((a, b) => a - b);
+  if (!indices.length) {
+    resultMistakes.classList.add("is-hidden");
+    return;
+  }
+  const seen = new Set();
+  indices.forEach(index => {
+    const answer = state.sequence[index];
+    if (answer === undefined) return;
+    const item = state.targetItems[index];
+    let prompt = state.targetLabels[index];
+    if (item && item.type === "image") {
+      prompt = item.icon || item.hint || "图像";
+    } else if (state.mode === "math" && typeof prompt === "string") {
+      prompt = prompt.replace(/\s*=\s*\?$/, "");
+    }
+    const promptText = String(prompt ?? answer);
+    const answerText = String(answer);
+    const dedupKey = `${promptText}=>${answerText}`;
+    if (seen.has(dedupKey)) return;
+    seen.add(dedupKey);
+
+    const chip = document.createElement("span");
+    chip.className = "mistake-chip";
+    if (promptText === answerText) {
+      const only = document.createElement("span");
+      only.className = "mistake-chip-answer";
+      only.textContent = answerText;
+      chip.appendChild(only);
+    } else {
+      const p = document.createElement("span");
+      p.className = "mistake-chip-prompt";
+      p.textContent = promptText;
+      const arrow = document.createElement("span");
+      arrow.className = "mistake-chip-arrow";
+      arrow.textContent = "→";
+      const a = document.createElement("span");
+      a.className = "mistake-chip-answer";
+      a.textContent = answerText;
+      chip.append(p, arrow, a);
+    }
+    resultMistakeList.appendChild(chip);
+  });
+  resultMistakes.classList.toggle("is-hidden", !resultMistakeList.childElementCount);
 }
 
 function renderVocabStats(outcome) {
@@ -1548,15 +1735,26 @@ function renderResultGrowth(outcome) {
 
 function renderGrowthModal(profile = loadGrowthProfile()) {
   const info = getLevelInfo(profile.totalPoints);
+  const daily = getDailyGoalProgress(profile);
   setIconContent(growthModalIcon, levelIconKey(info.level), info.icon);
   growthModalLevel.textContent = `Lv.${info.level} ${info.title}`;
   growthModalXpText.textContent = `累计 ${info.totalPoints} XP · 距离下一级还差 ${info.pointsToNext} XP`;
   growthModalXpFill.style.width = `${Math.round(info.progress * 100)}%`;
+  if (growthModalDaily) {
+    growthModalDaily.textContent = daily.achieved
+      ? `今日目标：${daily.completed} / ${daily.target} 局（已达成 +25 XP）`
+      : `今日目标：${daily.completed} / ${daily.target} 局`;
+  }
 
   growthStatRounds.textContent = `${profile.completedRounds}`;
   growthStatStars.textContent = `${profile.totalStars}`;
   growthStatPerfect.textContent = `${profile.perfectRounds}`;
   growthStatStreak.textContent = `${profile.streakDays} 天`;
+  if (growthStatStreakLabel) {
+    growthStatStreakLabel.textContent = profile.bestStreakDays > profile.streakDays
+      ? `连续练习（最高 ${profile.bestStreakDays} 天）`
+      : "连续练习";
+  }
 
   const unlockedSet = new Set(profile.badges);
   growthBadgeCount.textContent = `${profile.badges.length} / ${GROWTH_BADGES.length}`;
@@ -1617,6 +1815,7 @@ function toggleCountdown() {
 
 function pauseGame() {
   if (!state.running || state.paused) return;
+  fx()?.stopSpeech();
   state.paused = true;
   state.pausedAt = Date.now();
   overlay.classList.remove("is-hidden");
@@ -1637,6 +1836,7 @@ function resumeGame() {
 function leaveGame() {
   cancelAnimationFrame(resultTimeRaf);
   fx()?.clear();
+  fx()?.stopSpeech();
   stopTimer();
   state.exampleActive = false;
   state.paused = false;
@@ -1761,6 +1961,7 @@ function setupControls() {
       showLessonPreview(state.mode);
       applyEnglishStyleToUI();
       applyChineseStyleToUI();
+      renderHomeRuleSummary();
       renderBestStats();
     });
   });
@@ -1800,6 +2001,7 @@ function setupControls() {
       setActive(timerButtons, button);
       state.timerMode = button.dataset.timer;
       toggleCountdown();
+      renderHomeRuleSummary();
       renderBestStats();
     });
   });
@@ -1814,6 +2016,16 @@ function setupControls() {
     });
   });
 
+  const cellModeButtons = document.querySelectorAll(".segmented-btn[data-cell-mode]");
+  cellModeButtons.forEach(button => {
+    button.addEventListener("click", () => {
+      setActive(cellModeButtons, button);
+      state.cellMode = button.dataset.cellMode === "classic" ? "classic" : "fade";
+      saveSettings();
+      renderHomeRuleSummary();
+    });
+  });
+
   const mathModeButtons = document.querySelectorAll(".segmented-btn[data-math-mode]");
   mathModeButtons.forEach(button => {
     button.addEventListener("click", () => {
@@ -1823,6 +2035,7 @@ function setupControls() {
       });
       applyMathConfigToUI();
       saveSettings();
+      renderHomeRuleSummary();
       renderBestStats();
     });
   });
@@ -1834,6 +2047,7 @@ function setupControls() {
       state.mathConfig = normalizeMathConfig({ mode: "custom", ...preset.config });
       applyMathConfigToUI();
       saveSettings();
+      renderHomeRuleSummary();
       renderBestStats();
       showMathStatus(`已应用「${preset.label}」预设`);
     });
@@ -1858,6 +2072,7 @@ function setupControls() {
       });
       applyMathConfigToUI();
       saveSettings();
+      renderHomeRuleSummary();
       renderBestStats();
     });
   });
@@ -1903,6 +2118,7 @@ function setupControls() {
       saveSettings();
       renderBestStats();
       updateExamSummary();
+      renderHomeRuleSummary();
     });
   });
 
@@ -1914,6 +2130,7 @@ function setupControls() {
       saveSettings();
       renderBestStats();
       updateExamSummary();
+      renderHomeRuleSummary();
       showExamStatus(`已切换到 ${examListLabel()} 词表`);
     });
   });
@@ -1961,21 +2178,40 @@ function setupControls() {
   });
 
   document.getElementById("startGame").addEventListener("click", () => startGame());
+  if (speakTargetBtn) {
+    speakTargetBtn.addEventListener("click", () => {
+      const promptSpeech = getPromptSpeech(state.currentIndex);
+      if (promptSpeech) fx()?.speak(promptSpeech.text, promptSpeech.lang, true);
+    });
+  }
   document.getElementById("pauseGame").addEventListener("click", pauseGame);
-  chineseHintButton.addEventListener("click", () => {
-    if (state.mode !== "chinese" || !state.running || state.paused || state.round.targetMistakes < 2) return;
+  roundHintButton.addEventListener("click", () => {
+    if (!roundSupportsHint() || !state.running || state.paused || state.round.targetMistakes < 2) return;
     state.round.usedHint = true;
-    if (state.chineseStyle === "match") {
-      const answer = state.sequence[state.currentIndex];
-      const cell = [...grid.children].find(button => button.dataset.value === answer);
-      cell?.classList.add("is-hinted");
-      setRoundHint(`和目标一起比较标出的「${answer}」，再点选它。`);
-    } else {
-      setRoundHint(chineseAnswerHint());
+    state.targetHintSet.add(state.currentIndex);
+    const answer = state.sequence[state.currentIndex];
+    const target = state.targetLabels[state.currentIndex];
+    const cell = [...grid.children].find(button => button.dataset.value === String(answer));
+    cell?.classList.add("is-hinted");
+    if (state.mode === "chinese") {
+      setRoundHint(state.chineseStyle === "match"
+        ? `和目标一起比较标出的「${answer}」，再点选它。`
+        : chineseAnswerHint());
+    } else if (state.mode === "math") {
+      setRoundHint(`${target} 答案是 ${answer}，已为你标出。`);
+    } else if (state.mode === "english") {
+      if (state.englishStyle === "img2en") {
+        setRoundHint(`这张图对应 ${answer}，已为你标出。`);
+      } else if (state.englishStyle === "en2zh" || state.englishStyle === "zh2en") {
+        setRoundHint(`「${target}」对应「${answer}」，已为你标出。`);
+      } else {
+        setRoundHint(`找到和「${target}」一样的单词，已为你标出。`);
+      }
     }
-    chineseHintButton.classList.add("is-hidden");
+    roundHintButton.classList.add("is-hidden");
   });
   document.getElementById("resumeGame").addEventListener("click", resumeGame);
+  document.getElementById("overlayRestart").addEventListener("click", restartGame);
   document.getElementById("restartGame").addEventListener("click", restartGame);
   document.getElementById("backHome").addEventListener("click", leaveGame);
   document.getElementById("overlayBackHome").addEventListener("click", leaveGame);
@@ -2015,9 +2251,15 @@ function setupControls() {
     if (state.soundOn) fx()?.unlockAudio();
     saveSettings();
   });
+  document.getElementById("speechToggle").addEventListener("change", (event) => {
+    state.speechOn = event.target.checked;
+    if (!state.speechOn) fx()?.stopSpeech();
+    saveSettings();
+  });
   document.getElementById("difficultySelect").addEventListener("change", (event) => {
     state.difficulty = event.target.value;
     saveSettings();
+    renderHomeRuleSummary();
     renderBestStats();
   });
   document.getElementById("caseSelect").addEventListener("change", (event) => {
@@ -2039,6 +2281,7 @@ function setupControls() {
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) {
       fx()?.clear();
+      fx()?.stopSpeech();
       if (state.running && !state.paused) {
         pauseGame();
       }
@@ -2067,6 +2310,7 @@ function openSettings() {
   parentAccess.classList.remove("is-pressing");
   cancelAnimationFrame(resultTimeRaf);
   fx()?.clear();
+  fx()?.stopSpeech();
   if (views.game.classList.contains("view-active")) {
     // 进入设置时结束当前这一局，避免计时器在后台继续运行
     stopTimer();

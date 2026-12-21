@@ -1153,6 +1153,151 @@ body {
   display: none;
 }
 
+/* ---------- 首页规则摘要、罚时飘字与错题复盘卡 ---------- */
+
+.home-rule-summary {
+  margin: 4px 0 12px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: var(--segment-bg);
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.45;
+  text-align: center;
+}
+
+.game-info-value-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.penalty-flash {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--danger-bg);
+  color: var(--error);
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  animation: penaltyPop 0.75s ease forwards;
+}
+
+.penalty-flash.is-hidden {
+  display: none;
+}
+
+@keyframes penaltyPop {
+  0% {
+    opacity: 0;
+    transform: translateY(4px) scale(0.9);
+  }
+  18% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  75% {
+    opacity: 1;
+    transform: translateY(-2px);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+}
+
+.result-mistakes {
+  margin-top: 16px;
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: var(--segment-bg);
+  border: 1px solid var(--card-border);
+}
+
+.result-mistakes.is-hidden {
+  display: none;
+}
+
+.result-mistakes h3 {
+  margin: 0 0 10px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--muted);
+  letter-spacing: 0.04em;
+}
+
+.result-mistake-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.mistake-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: var(--card-bg);
+  border: 1px solid var(--card-border);
+  font-size: 13px;
+  line-height: 1.3;
+  color: var(--ink);
+}
+
+.mistake-chip-prompt {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.mistake-chip-arrow {
+  color: var(--muted);
+  opacity: 0.65;
+  font-size: 12px;
+}
+
+.mistake-chip-answer {
+  color: var(--primary);
+  font-weight: 700;
+}
+
+.speak-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--cover-paper);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: transform 0.14s ease, background 0.14s ease;
+}
+
+.speak-btn svg {
+  width: 18px;
+  height: 18px;
+}
+
+.speak-btn:active {
+  transform: scale(0.92);
+}
+
+.speak-btn.is-hidden {
+  display: none;
+}
+
+.growth-pill.is-done {
+  background: var(--primary);
+  color: var(--paper);
+  border-color: var(--primary);
+}
+
 .result-metrics {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

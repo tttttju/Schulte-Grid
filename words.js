@@ -80,7 +80,20 @@ window.SCHULTE_WORDS = {
       { text: "土", pinyin: "tǔ" },
       { text: "云", pinyin: "yún" },
       { text: "人", pinyin: "rén" },
-      { text: "手", pinyin: "shǒu" }
+      { text: "手", pinyin: "shǒu" },
+      { text: "大", pinyin: "dà" },
+      { text: "小", pinyin: "xiǎo" },
+      { text: "上", pinyin: "shàng" },
+      { text: "下", pinyin: "xià" },
+      { text: "左", pinyin: "zuǒ" },
+      { text: "右", pinyin: "yòu" },
+      { text: "天", pinyin: "tiān" },
+      { text: "风", pinyin: "fēng" },
+      { text: "雨", pinyin: "yǔ" },
+      { text: "花", pinyin: "huā" },
+      { text: "草", pinyin: "cǎo" },
+      { text: "石", pinyin: "shí" },
+      { text: "星", pinyin: "xīng" }
     ],
     challenge: [
       { text: "末", pinyin: "mò" },

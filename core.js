@@ -1132,6 +1132,38 @@
     return `${min}:${sec}`;
   }
 
+  // 精确到 0.1 秒的格式化（用于结算页与最佳成绩），兼容整数秒旧数据
+  function formatTimePrecise(seconds) {
+    const num = Number(seconds);
+    const safe = Number.isFinite(num) && num > 0 ? Math.round(num * 10) / 10 : 0;
+    const totalTenths = Math.round(safe * 10);
+    const min = String(Math.floor(totalTenths / 600)).padStart(2, "0");
+    const sec = String(Math.floor((totalTenths % 600) / 10)).padStart(2, "0");
+    const tenth = totalTenths % 10;
+    return `${min}:${sec}.${tenth}`;
+  }
+
+  // 格式化最近成绩时间：优先按 playedAt 显示到分钟（24 小时制），兼容旧 date 字段
+  function formatScoreDate(entry) {
+    if (!entry || typeof entry !== "object") return "时间未知";
+    const ts = Number(entry.playedAt);
+    if (Number.isFinite(ts) && ts > 0) {
+      const date = new Date(ts);
+      if (!Number.isNaN(date.getTime())) {
+        const y = date.getFullYear();
+        const m = date.getMonth() + 1;
+        const d = date.getDate();
+        const hh = String(date.getHours()).padStart(2, "0");
+        const mm = String(date.getMinutes()).padStart(2, "0");
+        return `${y}/${m}/${d} ${hh}:${mm}`;
+      }
+    }
+    if (typeof entry.date === "string" && entry.date.trim()) {
+      return entry.date.trim();
+    }
+    return "时间未知";
+  }
+
   function elapsedMilliseconds({ startTime, pausedTotalMs = 0, paused = false, pausedAt = null, penaltyMs = 0 }, now = Date.now()) {
     if (startTime === null || startTime === undefined) return 0;
     const pausedMs = pausedTotalMs + (paused && pausedAt !== null ? now - pausedAt : 0);
@@ -1153,12 +1185,16 @@
     const translatedChinese = mode === "chinese" && normalizeChineseStyle(chineseStyle) !== "match";
     // 数学模式多一步心算，翻译/拼音配对多一步联想，时间阈值相应放宽
     const modeMultiplier = mode === "math" ? 1.5 : (translatedEnglish || translatedChinese) ? 1.3 : 1;
-    const multiplier = difficultyMultiplier * modeMultiplier;
+    // 5×5 视觉搜索面积非线性增大，适当放宽时间阈值与单次触屏误触容错
+    const sizeMultiplier = size >= 5 ? 1.15 : 1;
+    const multiplier = difficultyMultiplier * modeMultiplier * sizeMultiplier;
+    const firstErrorThreshold = size >= 5 ? 1 : 0;
+    const severeErrorThreshold = size >= 5 ? 4 : 3;
     let score = 3;
     if (time > questionCount * 3 * multiplier) score -= 1;
     if (time > questionCount * 5 * multiplier) score -= 1;
-    if (errors > 0) score -= 1;
-    if (errors > 3) score -= 1;
+    if (errors > firstErrorThreshold) score -= 1;
+    if (errors > severeErrorThreshold) score -= 1;
     score = Math.max(1, score);
     return "★".repeat(score) + "☆".repeat(3 - score);
   }
@@ -1208,6 +1244,8 @@
   ];
 
   const GROWTH_EXTRA_LEVEL_STEP = 600;
+  const DAILY_GOAL_ROUNDS = 3;
+  const DAILY_GOAL_BONUS_POINTS = 25;
   const VALID_GROWTH_MODES = ["number", "math", "english", "chinese"];
 
   const GROWTH_BADGES = [
@@ -1217,8 +1255,15 @@
     { id: "full_combo", name: "全连大师", icon: "🔥", desc: "4×4 或 5×5 全连 0 错误通关" },
     { id: "all_modes", name: "全能探索家", icon: "🧭", desc: "数字、数学、英文、汉字各通关 1 次" },
     { id: "grid_5x5", name: "大网格挑战者", icon: "🏔️", desc: "通关 5×5 网格" },
+    { id: "rounds_20", name: "坚持小达人", icon: "📚", desc: "累计通关 20 局练习" },
+    { id: "rounds_50", name: "专注百炼", icon: "🏅", desc: "累计通关 50 局练习" },
+    { id: "math_10", name: "心算小能手", icon: "🧮", desc: "数学模式累计通关 10 局" },
+    { id: "english_10", name: "英语小达人", icon: "🔤", desc: "英文模式累计通关 10 局" },
+    { id: "chinese_10", name: "识字小博士", icon: "✍️", desc: "汉字模式累计通关 10 局" },
     { id: "streak_3", name: "三日坚持", icon: "📅", desc: "连续 3 天完成练习" },
     { id: "streak_7", name: "七日之星", icon: "🏅", desc: "连续 7 天完成练习" },
+    { id: "streak_14", name: "两周之星", icon: "🌠", desc: "连续 14 天完成练习" },
+    { id: "unit_master", name: "单元全满贯", icon: "🎖️", desc: "任意考级单元全部词条已掌握" },
     { id: "ket_mastery_half", name: "KET 入门", icon: "🎓", desc: "KET 词表掌握率达到 50%" },
     { id: "ket_mastery_full", name: "KET 词汇达人", icon: "🏅", desc: "KET 词表掌握率达到 90%" },
     { id: "pet_mastery_full", name: "PET 词汇达人", icon: "🏆", desc: "KET+PET 合并词表掌握率达到 90%" }
@@ -1278,6 +1323,13 @@
       ? Array.from(new Set(src.badges.filter(id => validBadgeIds.has(id))))
       : [];
     const lastPlayDate = parseDateKeyToUtcMs(src.lastPlayDate) !== null ? src.lastPlayDate : null;
+    const streakDays = lastPlayDate ? toNonNegativeInt(src.streakDays) : 0;
+    const bestStreakDays = Math.max(streakDays, toNonNegativeInt(src.bestStreakDays));
+    const dailyDate = parseDateKeyToUtcMs(src.dailyDate) !== null ? src.dailyDate : null;
+    const rawModeCounts = src.modeCounts && typeof src.modeCounts === "object" ? src.modeCounts : {};
+    const modeCounts = Object.fromEntries(
+      VALID_GROWTH_MODES.map(mode => [mode, toNonNegativeInt(rawModeCounts[mode])])
+    );
     return {
       version: 1,
       totalPoints: toNonNegativeInt(src.totalPoints),
@@ -1287,9 +1339,25 @@
       perfectRounds: toNonNegativeInt(src.perfectRounds),
       threeStarRounds: toNonNegativeInt(src.threeStarRounds),
       modesPlayed,
-      streakDays: lastPlayDate ? toNonNegativeInt(src.streakDays) : 0,
+      modeCounts,
+      streakDays,
+      bestStreakDays,
       lastPlayDate,
+      dailyDate,
+      dailyCompleted: dailyDate ? toNonNegativeInt(src.dailyCompleted) : 0,
+      dailyGoalAwarded: dailyDate ? src.dailyGoalAwarded === true : false,
       badges
+    };
+  }
+
+  function getDailyGoalProgress(profile, todayKey = formatLocalDateKey()) {
+    const normalized = normalizeGrowthProfile(profile);
+    const safeToday = formatLocalDateKey(todayKey);
+    const completed = normalized.dailyDate === safeToday ? normalized.dailyCompleted : 0;
+    return {
+      completed,
+      target: DAILY_GOAL_ROUNDS,
+      achieved: completed >= DAILY_GOAL_ROUNDS
     };
   }
 
@@ -1300,7 +1368,10 @@
     timeout = false,
     isNewBest = false,
     isDailyFirst = false,
-    newMastered = 0
+    isDailyGoalReached = false,
+    newMastered = 0,
+    difficulty = "normal",
+    maxCombo = 0
   } = {}) {
     const items = [];
     if (timeout) {
@@ -1316,14 +1387,26 @@
     if (starPoints > 0) {
       items.push({ key: "stars", label: `${safeStars} 星`, points: starPoints });
     }
+    if (difficulty === "hard") {
+      items.push({ key: "difficulty", label: "挑战加成", points: 10 });
+    }
     if (Number(errors) === 0) {
       items.push({ key: "perfect", label: "零失误", points: 10 });
+    }
+    const safeCombo = Math.max(0, Math.floor(Number(maxCombo) || 0));
+    if (safeCombo >= 16) {
+      items.push({ key: "combo", label: `高连击 ×${safeCombo}`, points: 10 });
+    } else if (safeCombo >= 8) {
+      items.push({ key: "combo", label: `高连击 ×${safeCombo}`, points: 5 });
     }
     if (isNewBest) {
       items.push({ key: "record", label: "新纪录", points: 15 });
     }
     if (isDailyFirst) {
       items.push({ key: "daily", label: "每日首局", points: 15 });
+    }
+    if (isDailyGoalReached) {
+      items.push({ key: "daily_goal", label: `今日目标 ${DAILY_GOAL_ROUNDS} 局`, points: DAILY_GOAL_BONUS_POINTS });
     }
     const masteredCount = Math.max(0, Math.floor(Number(newMastered) || 0));
     if (masteredCount > 0) {
@@ -1424,9 +1507,16 @@
     const mode = round.mode;
 
     const levelBefore = getLevelInfo(base.totalPoints);
+    const safeToday = formatLocalDateKey(todayKey);
     const streakUpdate = timeout
       ? { streakDays: base.streakDays, lastPlayDate: base.lastPlayDate, isDailyFirst: false }
-      : updateStreak(base, todayKey);
+      : updateStreak(base, safeToday);
+
+    const prevDailyCompleted = base.dailyDate === safeToday ? base.dailyCompleted : 0;
+    const prevDailyAwarded = base.dailyDate === safeToday ? base.dailyGoalAwarded : false;
+    const nextDailyCompleted = timeout ? prevDailyCompleted : prevDailyCompleted + 1;
+    const isDailyGoalReached = !timeout && !prevDailyAwarded && nextDailyCompleted >= DAILY_GOAL_ROUNDS;
+    const nextDailyAwarded = prevDailyAwarded || isDailyGoalReached;
 
     const reward = calculateRoundPoints({
       size,
@@ -1435,12 +1525,17 @@
       timeout,
       isNewBest,
       isDailyFirst: streakUpdate.isDailyFirst,
-      newMastered: round.newMastered
+      isDailyGoalReached,
+      newMastered: round.newMastered,
+      difficulty: round.difficulty,
+      maxCombo
     });
 
     const modesPlayed = base.modesPlayed.slice();
-    if (!timeout && VALID_GROWTH_MODES.includes(mode) && !modesPlayed.includes(mode)) {
-      modesPlayed.push(mode);
+    const modeCounts = { ...base.modeCounts };
+    if (!timeout && VALID_GROWTH_MODES.includes(mode)) {
+      if (!modesPlayed.includes(mode)) modesPlayed.push(mode);
+      modeCounts[mode] = (modeCounts[mode] || 0) + 1;
     }
 
     const nextProfile = {
@@ -1452,8 +1547,13 @@
       perfectRounds: base.perfectRounds + (!timeout && errors === 0 ? 1 : 0),
       threeStarRounds: base.threeStarRounds + (!timeout && stars >= 3 ? 1 : 0),
       modesPlayed,
+      modeCounts,
       streakDays: streakUpdate.streakDays,
+      bestStreakDays: Math.max(base.bestStreakDays, streakUpdate.streakDays),
       lastPlayDate: streakUpdate.lastPlayDate,
+      dailyDate: timeout ? base.dailyDate : safeToday,
+      dailyCompleted: nextDailyCompleted,
+      dailyGoalAwarded: nextDailyAwarded,
       badges: base.badges.slice()
     };
 
@@ -1474,8 +1574,15 @@
       full_combo: !timeout && errors === 0 && size >= 4 && maxCombo >= size * size,
       all_modes: VALID_GROWTH_MODES.every(item => nextProfile.modesPlayed.includes(item)),
       grid_5x5: !timeout && size >= 5,
+      rounds_20: nextProfile.completedRounds >= 20,
+      rounds_50: nextProfile.completedRounds >= 50,
+      math_10: (nextProfile.modeCounts.math || 0) >= 10,
+      english_10: (nextProfile.modeCounts.english || 0) >= 10,
+      chinese_10: (nextProfile.modeCounts.chinese || 0) >= 10,
       streak_3: nextProfile.streakDays >= 3,
       streak_7: nextProfile.streakDays >= 7,
+      streak_14: nextProfile.streakDays >= 14,
+      unit_master: Boolean(examMastery.hasMasteredUnit),
       ket_mastery_half: masteryRate("ket") >= 0.5,
       ket_mastery_full: masteryRate("ket") >= 0.9,
       pet_mastery_full: masteryRate("pet") >= 0.9
@@ -1516,6 +1623,8 @@
     VOCAB_STAGE_INTERVAL_DAYS,
     GROWTH_LEVELS,
     GROWTH_BADGES,
+    DAILY_GOAL_ROUNDS,
+    DAILY_GOAL_BONUS_POINTS,
     clampCountdownSeconds,
     normalizeTheme,
     normalizeMathConfig,
@@ -1548,11 +1657,14 @@
     mathExpressionFor,
     buildTargetLabels,
     formatTime,
+    formatTimePrecise,
+    formatScoreDate,
     elapsedMilliseconds,
     calculateStars,
     scoreKeyFor,
     formatLocalDateKey,
     normalizeGrowthProfile,
+    getDailyGoalProgress,
     calculateRoundPoints,
     getLevelInfo,
     updateStreak,

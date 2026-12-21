@@ -1,6 +1,6 @@
 # 项目进度与下一步实现方案
 
-更新日期：2026-12-19
+更新日期：2026-12-21
 
 > **文档约定**：本项目除根目录 `README.md` 与 `LICENSE` 外，所有规划、设计与记录文档统一放置在 `doc/` 目录；`doc/README.md` 是文档索引，本文件（`doc/NEXT_STEPS.md`）作为项目进度跟踪的唯一统一文档。
 
@@ -19,10 +19,10 @@
 | ✅ 已完成 | 英语模式「看图找单词」（离线 SVG/图片/Emoji 图像目标 + 防撞图） | 详见 [doc/ENGLISH_IMAGE_MODE_PLAN.md](ENGLISH_IMAGE_MODE_PLAN.md)，已实现 49 词唯一视觉标识、图像目标 HUD、自定义 Emoji、视觉键去重与独立成绩桶 |
 | ✅ 已完成 | 英语考级词汇模式（KET / PET 词表 + 单元区间 + 掌握度与智能复习） | 详见 [doc/ENGLISH_CUSTOM_DIFFICULTY_PLAN.md](ENGLISH_CUSTOM_DIFFICULTY_PLAN.md)，已实现 `english-levels.js`（KET 1,870 词 / PET 新增 1,235 词）、单元选词、`schulte_vocab` 掌握度、三段进度条、独立成绩分桶与词汇徽章；原第 3 节「英文词库按难度分级」方案由该文档替代 |
 | ✅ 已完成 | 视觉质感升级与去塑料感（统一纸墨印刷体系、三套主题重塑、结算页与横屏 HUD 重构、离线线性 SVG 图标） | 详见 [doc/VISUAL_REFINEMENT_PLAN.md](VISUAL_REFINEMENT_PLAN.md)，Phase 1–3 已完成，`CACHE` 升级至 `schulte-v16` |
-| ⬜ 待实现 | PET 词表配图词扩充到 150 个 | 当前 PET 表 138 个配图词（目标 150），后续数据修订补齐 |
-| ⬜ 待实现 | 最近成绩记录精确到分钟（`playedAt` + 兼容旧数据） | 详见第 5 节 |
-| ⬜ 待实现 | 最近成绩记录精确到分钟（`playedAt` + 兼容旧数据） | 详见第 5 节 |
-| ⬜ 待实现 | 暂停遮罩支持直接重开（`#overlayRestart`） | 详见第 6 节 |
+| ✅ 已完成 | PET 词表配图词扩充到 150 个 | 已为 PET 词表补齐 12 个唯一配图词（138 → 150） |
+| ✅ 已完成 | 最近成绩记录精确到分钟（`playedAt` + 兼容旧数据） | 详见第 5 节，新增 `formatScoreDate()` 与 `playedAt` |
+| ✅ 已完成 | 暂停遮罩支持直接重开（`#overlayRestart`） | 详见第 6 节 |
+| ✅ 已完成 | 游戏机制综合优化（P0–P2） | 经典常亮模式、0.1s 计时精度、5×5 星级与挑战/连击 XP 平衡、本局易错复盘卡、跨模式提示、25 字汉字 starter、超时词汇结算、每日 3 局目标、中段与学科/单元徽章（18 枚）、离线 TTS 朗读；`CACHE` 升级至 `schulte-v19` |
 | ⬜ 待实现 | Playwright E2E 自动化测试与 GitHub Actions CI | 详见第 7 节 |
 
 ## 1. 目标与基线
@@ -31,8 +31,8 @@
 
 1. [ ] 英文词库按难度分级（第 3 节）。
 2. [x] 倒计时秒数持久化（第 4 节，已在 `41966f5` 完成）。
-3. [ ] 最近成绩记录精确到分钟（第 5 节）。
-4. [ ] 暂停遮罩支持直接重开（第 6 节）。
+3. [x] 最近成绩记录精确到分钟（第 5 节）。
+4. [x] 暂停遮罩支持直接重开（第 6 节）。
 5. [ ] 自动化测试（Playwright E2E）正式纳入仓库并接入 CI（第 7 节；核心纯逻辑单元测试 `tests/core.test.js` 已完成）。
 
 实施基线为当前 `feature/extensible-word-bank`（含可扩展词库与 `core.js` 拆分）。

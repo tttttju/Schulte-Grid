@@ -547,7 +547,7 @@ test("built-in Chinese starter and challenge pools contain valid pinyin", () => 
   const all = core.mergeChineseEntries(builtin, []);
   const withPinyin = core.mergeChineseEntries(builtin, [], { requirePinyin: true });
   assert.equal(new Set(all.map(entry => entry.text)).size, all.length);
-  assert.equal(core.mergeChineseEntries(builtin.starter, [], { requirePinyin: true }).length, 12);
+  assert.equal(core.mergeChineseEntries(builtin.starter, [], { requirePinyin: true }).length, 25);
   assert.equal(core.mergeChineseEntries(builtin.challenge, [], { requirePinyin: true }).length, 12);
   assert.ok(withPinyin.some(entry => entry.text === "鸡"));
   assert.ok(withPinyin.some(entry => entry.text === "机"));
@@ -776,15 +776,28 @@ test("elapsedMilliseconds accounts for pauses and penalties", () => {
   );
   assert.equal(core.formatTime(125), "02:05");
   assert.equal(core.formatTime(-5), "00:00");
+  assert.equal(core.formatTimePrecise(12.44), "00:12.4");
+  assert.equal(core.formatTimePrecise(125), "02:05.0");
+  assert.equal(core.formatTimePrecise(-3), "00:00.0");
+
+  // formatScoreDate: playedAt -> local YYYY/M/D HH:mm, fallback to legacy date or 时间未知
+  const sampleTs = new Date(2026, 11, 21, 9, 5).getTime();
+  assert.equal(core.formatScoreDate({ playedAt: sampleTs, date: "2026/12/21" }), "2026/12/21 09:05");
+  assert.equal(core.formatScoreDate({ date: "2026/12/20" }), "2026/12/20");
+  assert.equal(core.formatScoreDate({ playedAt: "bad", date: "" }), "时间未知");
+  assert.equal(core.formatScoreDate(null), "时间未知");
 });
 
-test("calculateStars applies time, error, difficulty, and math multipliers", () => {
+test("calculateStars applies time, error, difficulty, size, and math multipliers", () => {
   assert.equal(core.calculateStars({ time: 20, errors: 0, size: 4, difficulty: "normal", mode: "number" }), "★★★");
   assert.equal(core.calculateStars({ time: 20, errors: 1, size: 4, difficulty: "normal", mode: "number" }), "★★☆");
   assert.equal(core.calculateStars({ time: 200, errors: 5, size: 4, difficulty: "hard", mode: "number" }), "★☆☆");
   // Math mode relaxes 3-star threshold by 1.5x (4x4 normal: 16 * 3 * 1.5 = 72s)
   assert.equal(core.calculateStars({ time: 65, errors: 0, size: 4, difficulty: "normal", mode: "math" }), "★★★");
   assert.equal(core.calculateStars({ time: 65, errors: 0, size: 4, difficulty: "normal", mode: "number" }), "★★☆");
+  // 5x5 allows 1 touch-slip error for 3 stars and relaxes time threshold by 1.15x (25 * 3 * 1.15 = 86.25s)
+  assert.equal(core.calculateStars({ time: 80, errors: 1, size: 5, difficulty: "normal", mode: "number" }), "★★★");
+  assert.equal(core.calculateStars({ time: 80, errors: 2, size: 5, difficulty: "normal", mode: "number" }), "★★☆");
 });
 
 test("normalizeGrowthProfile sanitizes missing and corrupted data", () => {
@@ -797,8 +810,13 @@ test("normalizeGrowthProfile sanitizes missing and corrupted data", () => {
     perfectRounds: 0,
     threeStarRounds: 0,
     modesPlayed: [],
+    modeCounts: { number: 0, math: 0, english: 0, chinese: 0 },
     streakDays: 0,
+    bestStreakDays: 0,
     lastPlayDate: null,
+    dailyDate: null,
+    dailyCompleted: 0,
+    dailyGoalAwarded: false,
     badges: []
   });
 
@@ -852,6 +870,19 @@ test("calculateRoundPoints scores grid size, stars, bonuses, and timeouts", () =
   });
   // 35 (5x5) + 12 (2 stars) = 47
   assert.equal(big.total, 47);
+
+  const hardCombo = core.calculateRoundPoints({
+    size: 5,
+    stars: 3,
+    errors: 0,
+    timeout: false,
+    difficulty: "hard",
+    maxCombo: 16
+  });
+  // 35 (5x5) + 20 (3 stars) + 10 (hard) + 10 (zero error) + 10 (combo >= 16) = 85
+  assert.equal(hardCombo.total, 85);
+  assert.ok(hardCombo.items.some(item => item.key === "difficulty" && item.points === 10));
+  assert.ok(hardCombo.items.some(item => item.key === "combo" && item.points === 10));
 
   const timedOut = core.calculateRoundPoints({
     size: 5,
@@ -909,10 +940,12 @@ test("applyRoundToGrowthProfile awards XP, detects level-up, and unlocks badges 
     { mode: "number", size: 4, stars: 3, errors: 0, timeout: false, isNewBest: true, maxCombo: 16 },
     "2026-12-01"
   );
-  assert.equal(first.reward.total, 80);
+  // 20 (4x4) + 20 (3 stars) + 10 (zero error) + 10 (combo >= 16) + 15 (new best) + 15 (daily first) = 90
+  assert.equal(first.reward.total, 90);
   assert.equal(first.leveledUp, true);
   assert.equal(first.levelBefore.level, 1);
   assert.equal(first.levelAfter.level, 2);
+  assert.equal(first.profile.bestStreakDays, 1);
   assert.deepEqual(
     first.newBadges.map(b => b.id),
     ["first_win", "zero_error", "full_combo"]
@@ -966,9 +999,134 @@ test("applyRoundToGrowthProfile awards XP, detects level-up, and unlocks badges 
   });
   assert.equal(profile.threeStarRounds, 10);
   assert.equal(profile.streakDays, 7);
+  assert.equal(profile.bestStreakDays, 7);
   assert.ok(profile.badges.includes("ten_three_stars"));
   assert.ok(profile.badges.includes("streak_7"));
+
+  // Continue through day 14 and reach 20 completed rounds to unlock rounds_20 and streak_14
+  for (let day = 8; day <= 14; day++) {
+    const dateKey = `2026-12-${String(day).padStart(2, "0")}`;
+    profile = core.applyRoundToGrowthProfile(
+      profile,
+      { mode: "number", size: 3, stars: 2, errors: 1, timeout: false, maxCombo: 5 },
+      dateKey
+    ).profile;
+  }
+  for (let extra = 0; extra < 3; extra++) {
+    profile = core.applyRoundToGrowthProfile(
+      profile,
+      { mode: "number", size: 3, stars: 2, errors: 1, timeout: false, maxCombo: 5 },
+      "2026-12-14"
+    ).profile;
+  }
+  assert.equal(profile.completedRounds, 20);
+  assert.equal(profile.streakDays, 14);
+  assert.equal(profile.bestStreakDays, 14);
+  assert.ok(profile.badges.includes("rounds_20"));
+  assert.ok(profile.badges.includes("streak_14"));
+
+  // Reach 10 rounds each in math/english/chinese, 50 total rounds, and unit mastery to unlock all remaining badges
+  for (let i = 0; i < 9; i++) {
+    profile = core.applyRoundToGrowthProfile(
+      profile,
+      { mode: "math", size: 3, stars: 2, errors: 1, timeout: false, maxCombo: 5 },
+      "2026-12-14"
+    ).profile;
+    profile = core.applyRoundToGrowthProfile(
+      profile,
+      { mode: "english", size: 3, stars: 2, errors: 1, timeout: false, maxCombo: 5 },
+      "2026-12-14"
+    ).profile;
+    profile = core.applyRoundToGrowthProfile(
+      profile,
+      { mode: "chinese", size: 3, stars: 2, errors: 1, timeout: false, maxCombo: 5 },
+      "2026-12-14"
+    ).profile;
+  }
+  for (let i = 0; i < 3; i++) {
+    profile = core.applyRoundToGrowthProfile(
+      profile,
+      {
+        mode: "english",
+        size: 3,
+        stars: 2,
+        errors: 1,
+        timeout: false,
+        maxCombo: 5,
+        examMasteryRates: { ket: 0.95, pet: 0.92, hasMasteredUnit: true }
+      },
+      "2026-12-14"
+    ).profile;
+  }
+  assert.equal(profile.completedRounds, 50);
+  assert.ok(profile.badges.includes("rounds_50"));
+  assert.ok(profile.badges.includes("math_10"));
+  assert.ok(profile.badges.includes("english_10"));
+  assert.ok(profile.badges.includes("chinese_10"));
+  assert.ok(profile.badges.includes("unit_master"));
   assert.equal(profile.badges.length, core.GROWTH_BADGES.length);
+
+  // Gap resets streakDays to 1 while preserving bestStreakDays
+  const afterGap = core.applyRoundToGrowthProfile(
+    profile,
+    { mode: "number", size: 3, stars: 2, errors: 0, timeout: false, maxCombo: 9 },
+    "2026-12-20"
+  ).profile;
+  assert.equal(afterGap.streakDays, 1);
+  assert.equal(afterGap.bestStreakDays, 14);
+});
+
+test("daily goal tracks progress, awards bonus once per day, and resets next day", () => {
+  let profile = null;
+  const r1 = core.applyRoundToGrowthProfile(
+    profile,
+    { mode: "number", size: 3, stars: 2, errors: 1, timeout: false, maxCombo: 3 },
+    "2026-12-21"
+  );
+  profile = r1.profile;
+  assert.deepEqual(core.getDailyGoalProgress(profile, "2026-12-21"), {
+    completed: 1,
+    target: 3,
+    achieved: false
+  });
+  assert.equal(r1.reward.items.some(item => item.key === "daily_goal"), false);
+
+  const r2 = core.applyRoundToGrowthProfile(
+    profile,
+    { mode: "number", size: 3, stars: 2, errors: 1, timeout: false, maxCombo: 3 },
+    "2026-12-21"
+  );
+  profile = r2.profile;
+  assert.equal(r2.reward.items.some(item => item.key === "daily_goal"), false);
+
+  // 3rd completed round reaches daily goal and awards +25 XP
+  const r3 = core.applyRoundToGrowthProfile(
+    profile,
+    { mode: "number", size: 3, stars: 2, errors: 1, timeout: false, maxCombo: 3 },
+    "2026-12-21"
+  );
+  profile = r3.profile;
+  assert.deepEqual(core.getDailyGoalProgress(profile, "2026-12-21"), {
+    completed: 3,
+    target: 3,
+    achieved: true
+  });
+  assert.ok(r3.reward.items.some(item => item.key === "daily_goal" && item.points === 25));
+
+  // 4th round same day does not re-award daily goal bonus
+  const r4 = core.applyRoundToGrowthProfile(
+    profile,
+    { mode: "number", size: 3, stars: 2, errors: 1, timeout: false, maxCombo: 3 },
+    "2026-12-21"
+  );
+  assert.equal(r4.reward.items.some(item => item.key === "daily_goal"), false);
+
+  // Next day resets daily progress
+  assert.deepEqual(core.getDailyGoalProgress(r4.profile, "2026-12-22"), {
+    completed: 0,
+    target: 3,
+    achieved: false
+  });
 });
 
 // ---------- 考级词汇（KET / PET）与掌握度 ----------
@@ -1233,6 +1391,19 @@ test("calculateRoundPoints awards mastery bonus on completed rounds", () => {
   const item = withMastery.items.find(entry => entry.key === "mastered");
   assert.deepEqual(item, { key: "mastered", label: "新掌握 ×3", points: 9 });
 
+  const hardCombo = core.calculateRoundPoints({
+    size: 5,
+    stars: 3,
+    errors: 0,
+    timeout: false,
+    difficulty: "hard",
+    maxCombo: 16
+  });
+  // 35 (5x5) + 20 (3 stars) + 10 (hard) + 10 (zero error) + 10 (combo >= 16) = 85
+  assert.equal(hardCombo.total, 85);
+  assert.ok(hardCombo.items.some(item => item.key === "difficulty" && item.points === 10));
+  assert.ok(hardCombo.items.some(item => item.key === "combo" && item.points === 10));
+
   const timedOut = core.calculateRoundPoints({ size: 5, timeout: true, newMastered: 3 });
   assert.equal(timedOut.total, 5);
 });
@@ -1342,7 +1513,7 @@ test("built-in english level tables satisfy exam data rules", () => {
   const ketIcons = ket.filter(entry => entry.icon).length;
   const petIcons = pet.filter(entry => entry.icon).length;
   assert.ok(ketIcons >= 280, `KET icons ${ketIcons}`);
-  assert.ok(petIcons >= 130, `PET icons ${petIcons}`);
+  assert.ok(petIcons >= 150, `PET icons ${petIcons}`);
   // 全部词条能被 normalize 接受
   assert.equal(core.mergeEnglishEntries({ all: merged }, []).length, merged.length);
 });

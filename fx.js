@@ -294,6 +294,38 @@
     tone(196, 0.34, 0.34, "sine", 0.08);
   }
 
+  /* ---------------- Speech (Web Speech API) ---------------- */
+
+  function speechSupported() {
+    return typeof window !== "undefined"
+      && "speechSynthesis" in window
+      && typeof window.SpeechSynthesisUtterance === "function";
+  }
+
+  function stopSpeech() {
+    if (!speechSupported()) return;
+    try {
+      window.speechSynthesis.cancel();
+    } catch (error) {
+      // 语音接口异常不应影响游戏
+    }
+  }
+
+  function speak(text, lang = "en-US", enabled = true) {
+    if (!enabled || !text || !speechSupported()) return;
+    const clean = String(text).trim();
+    if (!clean) return;
+    try {
+      window.speechSynthesis.cancel();
+      const utterance = new window.SpeechSynthesisUtterance(clean);
+      utterance.lang = lang;
+      utterance.rate = lang.startsWith("en") ? 0.92 : 0.95;
+      window.speechSynthesis.speak(utterance);
+    } catch (error) {
+      // 语音失败静默降级
+    }
+  }
+
   root.SchulteFx = {
     burstParticles,
     launchConfetti,
@@ -303,6 +335,9 @@
     playError,
     playChord,
     playLevelUp,
-    playTimeout
+    playTimeout,
+    speechSupported,
+    speak,
+    stopSpeech
   };
 })(window);
