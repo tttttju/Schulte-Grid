@@ -118,6 +118,9 @@ const newRecordBadge = document.getElementById("newRecordBadge");
 const gameMeta = document.getElementById("gameMeta");
 const comboBadge = document.getElementById("comboBadge");
 const progressFill = document.getElementById("progressFill");
+const progressTicks = document.getElementById("progressTicks");
+const lessonCover = document.getElementById("lessonCover");
+const lessonEdition = document.getElementById("lessonEdition");
 
 const growthBanner = document.getElementById("growthBanner");
 const growthIcon = document.getElementById("growthIcon");
@@ -162,7 +165,7 @@ let penaltyFlashTimer = null;
 let resultTimeRaf = null;
 let mathStatusTimer = null;
 
-const THEME_META_COLORS = { aurora: "#f4f1ea", neon: "#11151d", eyecare: "#eef2e7" };
+const THEME_META_COLORS = { aurora: "#f3efe6", neon: "#111318", eyecare: "#ecefe4" };
 const MODE_LABELS = { number: "数字", math: "数学", english: "英文", chinese: "汉字" };
 
 function prefersReducedMotion() {
@@ -832,10 +835,30 @@ function switchView(view) {
   requestAnimationFrame(updateAllSegmentIndicators);
 }
 
+function renderProgressTicks(total) {
+  if (!progressTicks) return;
+  const count = Math.max(1, Number(total) || 1);
+  progressTicks.style.setProperty("--tick-count", String(count));
+  progressTicks.textContent = "";
+  const fragment = document.createDocumentFragment();
+  for (let index = 0; index < count; index++) {
+    const tick = document.createElement("span");
+    tick.className = "progress-tick";
+    fragment.appendChild(tick);
+  }
+  progressTicks.appendChild(fragment);
+}
+
 function updateProgress() {
   const total = state.sequence.length || state.size * state.size;
   const percent = total ? Math.min(100, (state.currentIndex / total) * 100) : 0;
   progressFill.style.width = `${percent}%`;
+  if (progressTicks) {
+    const ticks = progressTicks.children;
+    for (let index = 0; index < ticks.length; index++) {
+      ticks[index].classList.toggle("is-lit", index < state.currentIndex);
+    }
+  }
 }
 
 function updateComboUI() {
@@ -872,23 +895,38 @@ function renderStars(count) {
   resultStars.setAttribute("aria-label", `${count} 颗星`);
 }
 
+function setResultTimeDisplay(seconds) {
+  const formatted = formatTimePrecise(seconds);
+  const dotIndex = formatted.indexOf(".");
+  resultTime.textContent = "";
+  if (dotIndex === -1) {
+    resultTime.textContent = formatted;
+    return;
+  }
+  resultTime.appendChild(document.createTextNode(formatted.slice(0, dotIndex)));
+  const tenths = document.createElement("span");
+  tenths.className = "time-tenths";
+  tenths.textContent = formatted.slice(dotIndex);
+  resultTime.appendChild(tenths);
+}
+
 function animateResultTime(targetSeconds) {
   cancelAnimationFrame(resultTimeRaf);
   if (!state.fxOn || prefersReducedMotion()) {
-    resultTime.textContent = formatTimePrecise(targetSeconds);
+    setResultTimeDisplay(targetSeconds);
     return;
   }
   const start = performance.now();
   const duration = 450;
-  resultTime.textContent = "00:00.0";
+  setResultTimeDisplay(0);
   const frame = (now) => {
     const progress = Math.min(1, (now - start) / duration);
     const eased = 1 - Math.pow(1 - progress, 3);
-    resultTime.textContent = formatTimePrecise(targetSeconds * eased);
+    setResultTimeDisplay(targetSeconds * eased);
     if (progress < 1) {
       resultTimeRaf = requestAnimationFrame(frame);
     } else {
-      resultTime.textContent = formatTimePrecise(targetSeconds);
+      setResultTimeDisplay(targetSeconds);
     }
   };
   resultTimeRaf = requestAnimationFrame(frame);
@@ -1351,6 +1389,7 @@ function startGame({ skipExample = false } = {}) {
   state.pausedAt = null;
   errorCount.textContent = "0";
   if (penaltyFlash) penaltyFlash.classList.add("is-hidden");
+  renderProgressTicks(state.sequence.length);
   resetHud();
   updateTarget();
   createGrid();
@@ -1929,22 +1968,19 @@ function syncCustomWordsAndSave() {
 }
 
 const LESSON_PREVIEWS = {
-  number: ["数字训练", "跟随目标，依次找到对应的数字。", "8 3 6 4 1 9 2 7 5"],
-  math: ["数学训练", "先心算，再点出方格里的答案。", "8 3 6 4 5 9 2 7 1"],
-  english: ["英文训练", "看清目标，在方格中找到对应的词。", "sun fox sea pen cat egg bus dog cup"],
-  chinese: ["汉字训练", "跟随字音和字形，找到对应的方格。", "云 日 山 月 木 火 水 土 田"]
+  number: ["数字训练", "跟随目标，依次找到对应的数字。", "舒尔特活字 · 第一辑"],
+  math: ["数学训练", "先心算，再点出方格里的答案。", "舒尔特活字 · 第二辑"],
+  english: ["英文训练", "看清目标，在方格中找到对应的词。", "舒尔特活字 · 第三辑"],
+  chinese: ["汉字训练", "跟随字音和字形，找到对应的方格。", "舒尔特活字 · 第四辑"]
 };
 
 function showLessonPreview(mode) {
-  const [title, hint, sample] = LESSON_PREVIEWS[mode];
+  const [title, hint, edition] = LESSON_PREVIEWS[mode];
   document.getElementById("lessonTitle").textContent = title;
   document.getElementById("lessonHint").textContent = hint;
+  if (lessonEdition) lessonEdition.textContent = edition;
+  if (lessonCover) lessonCover.dataset.specimen = mode;
   document.getElementById("startGame").textContent = `开始${title}`;
-  const board = document.getElementById("lessonSample");
-  board.classList.toggle("word-sample", mode === "english");
-  sample.split(" ").forEach((value, index) => {
-    board.children[index].textContent = value;
-  });
 }
 
 function setupControls() {

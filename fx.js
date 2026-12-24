@@ -12,9 +12,9 @@
     : { matches: false };
 
   const THEME_COLORS = {
-    aurora: ["#4c3d99", "#25224b", "#e5f572", "#c8c1b2", "#8a7ec8"],
-    neon: ["#e4c77b", "#ecebe4", "#5c6d8c", "#a88f54", "#323d52"],
-    eyecare: ["#3f6d4f", "#2c473b", "#dedb92", "#9fb3a0"]
+    aurora: ["#3b327f", "#1f1e3f", "#e7f372", "#c84b31", "#c99738"],
+    neon: ["#e0be70", "#eeece4", "#d6654f", "#8f96a3", "#a88d4f"],
+    eyecare: ["#376146", "#243c31", "#dfd88a", "#b5573c"]
   };
 
   let dpr = 1;
@@ -261,29 +261,35 @@
     return 560;
   }
 
+  function marimbaTone(freq, offset, duration, volume) {
+    // 温润马林巴木琴音色：主正弦波 + 极短 4 倍木质泛音敲击瞬态
+    tone(freq, offset, duration, "sine", volume);
+    tone(freq * 4, offset, Math.min(0.055, duration * 0.28), "triangle", volume * 0.22);
+  }
+
   function playNote(index, total, soundOn) {
     if (!soundOn) return;
     const frequency = noteFrequency(index, total);
-    tone(frequency, 0, 0.16, "sine", 0.16);
+    marimbaTone(frequency, 0, 0.2, 0.14);
   }
 
   function playError(soundOn) {
     if (!soundOn) return;
-    tone(196, 0, 0.1, "triangle", 0.07);
-    tone(156, 0.08, 0.16, "triangle", 0.06);
+    tone(185, 0, 0.09, "triangle", 0.065);
+    tone(145, 0.075, 0.14, "triangle", 0.055);
   }
 
   function playChord(soundOn) {
     if (!soundOn) return;
     [523.25, 659.25, 783.99, 1046.5].forEach((frequency, index) => {
-      tone(frequency, index * 0.11, 0.5, "triangle", 0.11);
+      marimbaTone(frequency, index * 0.105, 0.46, 0.11);
     });
   }
 
   function playLevelUp(soundOn) {
     if (!soundOn) return;
     [523.25, 659.25, 783.99, 987.77, 1046.5].forEach((frequency, index) => {
-      tone(frequency, index * 0.085, 0.45, "triangle", 0.13);
+      marimbaTone(frequency, index * 0.085, 0.42, 0.12);
     });
   }
 

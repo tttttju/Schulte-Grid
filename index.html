@@ -6,7 +6,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="舒尔特方格" />
-  <meta name="theme-color" content="#f4f1ea" />
+  <meta name="theme-color" content="#f3efe6" />
   <meta name="description" content="舒尔特方格注意力训练游戏，支持数字、数学、英文、汉字四种模式。" />
   <title>舒尔特方格 - iPad 版</title>
   <link rel="manifest" href="manifest.json" />
@@ -29,13 +29,40 @@
 
   <main class="app">
     <section id="homeView" class="view view-active">
-      <section class="lesson-cover" aria-labelledby="lessonTitle">
+      <section class="lesson-cover" id="lessonCover" data-specimen="number" aria-labelledby="lessonTitle">
         <div class="cover-copy">
+          <span class="cover-edition" id="lessonEdition">舒尔特活字 · 第一辑</span>
           <h2 id="lessonTitle">数字训练</h2>
           <p id="lessonHint">跟随目标，依次找到对应的数字。</p>
         </div>
         <div class="cover-art" aria-hidden="true">
-          <div class="cover-grid" id="lessonSample"><b>8</b><b>3</b><b>6</b><b>4</b><b>1</b><b>9</b><b>2</b><b>7</b><b>5</b></div>
+          <div class="specimen-stage specimen-number">
+            <div class="cover-grid" id="lessonSample"><b>8</b><b>3</b><b>6</b><b>4</b><b>1</b><b>9</b><b>2</b><b>7</b><b>5</b></div>
+          </div>
+          <div class="specimen-stage specimen-math">
+            <div class="math-plate">
+              <span class="math-plate-eq">7 + 8 = ?</span>
+              <div class="math-plate-ring"><b>15</b></div>
+              <div class="math-plate-ticks"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+            </div>
+          </div>
+          <div class="specimen-stage specimen-english">
+            <div class="lexicon-card">
+              <span class="lexicon-tag">LEXICON · EN</span>
+              <strong class="lexicon-word">forest</strong>
+              <span class="lexicon-ipa">/ˈfɒr.ɪst/</span>
+              <div class="lexicon-meanings"><span>森林</span><span>词义与看图</span></div>
+            </div>
+          </div>
+          <div class="specimen-stage specimen-chinese">
+            <div class="hanzi-plate">
+              <div class="hanzi-rice-grid">
+                <b>山</b>
+                <span class="hanzi-seal">识字</span>
+              </div>
+              <div class="hanzi-side-tiles"><i>水</i><i>日</i><i>月</i></div>
+            </div>
+          </div>
         </div>
       </section>
       <div class="card training-panel">
@@ -127,28 +154,36 @@
           <span id="gameMeta" class="game-meta">数字 · 4×4</span>
           <div id="comboBadge" class="combo-badge" hidden>COMBO ×3</div>
         </div>
-        <div class="game-target" aria-live="polite">
-          目标：<span id="targetValue">1</span>
-          <button id="speakTargetBtn" class="speak-btn is-hidden" type="button" aria-label="朗读当前目标" title="朗读">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
-              <path d="M4.5 9.5h3l4-3.5v12l-4-3.5h-3v-5Z"></path>
-              <path d="M15 9.2a4 4 0 0 1 0 5.6M17.6 6.8a7.5 7.5 0 0 1 0 10.4"></path>
-            </svg>
-          </button>
+        <div class="game-target-aperture">
+          <div class="game-target" aria-live="polite">
+            <span class="game-target-label">当前目标</span>
+            <span class="game-target-main">
+              <span id="targetValue">1</span>
+              <button id="speakTargetBtn" class="speak-btn is-hidden" type="button" aria-label="朗读当前目标" title="朗读">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+                  <path d="M4.5 9.5h3l4-3.5v12l-4-3.5h-3v-5Z"></path>
+                  <path d="M15 9.2a4 4 0 0 1 0 5.6M17.6 6.8a7.5 7.5 0 0 1 0 10.4"></path>
+                </svg>
+              </button>
+            </span>
+          </div>
         </div>
         <p id="roundHint" class="hint is-hidden" role="status"></p>
-        <div class="game-info">
-          <span class="game-info-item">
-            <span class="game-info-label">用时</span>
-            <span class="game-info-value-wrap">
-              <span id="timerDisplay" class="game-info-value">00:00</span>
-              <span id="penaltyFlash" class="penalty-flash is-hidden" aria-hidden="true"></span>
+        <div class="game-telemetry">
+          <div id="progressTicks" class="progress-ticks" aria-hidden="true"></div>
+          <div class="game-info">
+            <span class="game-info-item">
+              <span class="game-info-label">用时</span>
+              <span class="game-info-value-wrap">
+                <span id="timerDisplay" class="game-info-value">00:00</span>
+                <span id="penaltyFlash" class="penalty-flash is-hidden" aria-hidden="true"></span>
+              </span>
             </span>
-          </span>
-          <span class="game-info-item">
-            <span class="game-info-label">错误</span>
-            <span id="errorCount" class="game-info-value">0</span>
-          </span>
+            <span class="game-info-item">
+              <span class="game-info-label">错误</span>
+              <span id="errorCount" class="game-info-value">0</span>
+            </span>
+          </div>
         </div>
         <div class="game-progress" aria-hidden="true">
           <div id="progressFill" class="game-progress-fill"></div>
@@ -164,18 +199,18 @@
     </section>
 
     <section id="resultView" class="view">
-      <div class="card">
-        <div class="result-heading">
-          <h2 id="resultTitle">完成！</h2>
-        </div>
+      <div class="card result-card">
         <div class="result-summary">
           <div class="result-summary-top">
-            <span id="resultMeta" class="result-meta">数字 · 4×4 · 标准</span>
-            <span id="newRecordBadge" class="new-record is-hidden">NEW BEST · 新纪录</span>
+            <div class="result-cert-title-group">
+              <h2 id="resultTitle">完成！</h2>
+              <span id="resultMeta" class="result-meta">数字 · 4×4 · 标准</span>
+            </div>
+            <span id="newRecordBadge" class="new-record is-hidden">新纪录</span>
           </div>
           <div class="result-summary-main">
             <div class="result-time-wrap">
-              <span class="result-time-label">用时</span>
+              <span class="result-time-label">本次用时</span>
               <span id="resultTime">00:00</span>
             </div>
             <span id="resultStars" class="result-stars" aria-label="3 颗星"></span>
@@ -191,7 +226,7 @@
               <strong id="resultMaxCombo">0</strong>
             </div>
             <div class="result-metric">
-              <span>本局 XP</span>
+              <span>获得经验</span>
               <strong id="resultXpMetric">+0</strong>
             </div>
           </div>
@@ -244,11 +279,11 @@
           <div class="form-group">
             <label>界面主题</label>
             <div class="segmented theme-segmented" role="tablist" aria-label="界面主题">
-              <button class="segmented-btn is-active" role="tab" aria-selected="true" data-theme="aurora"><span class="theme-swatch theme-swatch-aurora" aria-hidden="true"></span>纸墨靛蓝</button>
-              <button class="segmented-btn" role="tab" aria-selected="false" data-theme="neon"><span class="theme-swatch theme-swatch-neon" aria-hidden="true"></span>午夜墨砚</button>
-              <button class="segmented-btn" role="tab" aria-selected="false" data-theme="eyecare"><span class="theme-swatch theme-swatch-eyecare" aria-hidden="true"></span>林间纸页</button>
+              <button class="segmented-btn is-active" role="tab" aria-selected="true" data-theme="aurora"><span class="theme-swatch theme-swatch-aurora" aria-hidden="true"></span>活字书房</button>
+              <button class="segmented-btn" role="tab" aria-selected="false" data-theme="neon"><span class="theme-swatch theme-swatch-neon" aria-hidden="true"></span>暗室仪盘</button>
+              <button class="segmented-btn" role="tab" aria-selected="false" data-theme="eyecare"><span class="theme-swatch theme-swatch-eyecare" aria-hidden="true"></span>宣纸茶席</button>
             </div>
-            <p class="hint">纸墨靛蓝为暖纸底配靛蓝墨字；午夜墨砚为暗色夜读配色；林间纸页采用低对比暖纸配色，并自动关闭粒子与闪动特效。</p>
+            <p class="hint">活字书房为棉纸靛墨配色；暗室仪盘为深炭黄铜夜读配色；宣纸茶席采用低对比宣纸护眼配色，并自动关闭粒子与闪动特效。</p>
           </div>
           <div class="form-group">
             <label>炫酷动效</label>
