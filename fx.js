@@ -311,12 +311,13 @@
     }
   }
 
-  function speak(text, lang = "en-US", enabled = true) {
+  function speak(text, lang = "en-US", enabled = true, options = {}) {
     if (!enabled || !text || !speechSupported()) return;
     const clean = String(text).trim();
     if (!clean) return;
+    const interrupt = options?.interrupt !== false;
     try {
-      window.speechSynthesis.cancel();
+      if (interrupt) window.speechSynthesis.cancel();
       const utterance = new window.SpeechSynthesisUtterance(clean);
       utterance.lang = lang;
       utterance.rate = lang.startsWith("en") ? 0.92 : 0.95;

@@ -9,8 +9,10 @@ const {
   normalizeEnglishConfig,
   normalizeEnglishStyle,
   normalizeChineseStyle,
+  englishVisualKey,
   splitExamUnits,
   getExamScope,
+  computeExamMastery,
   selectExamWords,
   normalizeVocabProgress,
   applyVocabResult,
@@ -342,15 +344,17 @@ function buildExamPool(style, entries, scope) {
   if (style === "img2en") {
     const pool = [];
     const seenWord = new Set();
+    const seenVisual = new Set();
     const addWithIcon = entry => {
-      if (entry.icon && !seenWord.has(entry.word)) {
+      const visualKey = englishVisualKey(entry);
+      if (visualKey && !seenWord.has(entry.word) && !seenVisual.has(visualKey)) {
         seenWord.add(entry.word);
+        seenVisual.add(visualKey);
         pool.push(entry);
       }
     };
     entries.forEach(addWithIcon);
     if (pool.length >= state.size * state.size) return pool;
-    const rangeWords = new Set(scope.entries.map(entry => entry.word));
     getExamScope(getEnglishLevels(), {
       list: state.englishConfig.list,
       unitFrom: 1,
@@ -443,26 +447,7 @@ function recordRoundVocab() {
 
 // 当前词汇表掌握率（0-1），用于徽章判定
 function computeExamMasteryRates() {
-  const progress = loadVocab();
-  const rate = words => {
-    if (!words.length) return 0;
-    const mastered = words.filter(entry => {
-      const record = progress.words[entry.word];
-      return record && record.s >= 5;
-    }).length;
-    return mastered / words.length;
-  };
-  const tables = new Map(getEnglishLevels().map(table => [table.id, table]));
-  const ketWords = tables.get("ket") ? tables.get("ket").words : [];
-  const petWords = tables.get("pet") ? tables.get("pet").words : [];
-  const allWords = [...ketWords, ...petWords];
-  const hasMasteredUnit = splitExamUnits(allWords, EXAM_UNIT_SIZE).some(
-    unit => unit.length > 0 && unit.every(entry => {
-      const record = progress.words[entry.word];
-      return record && record.s >= 5;
-    })
-  );
-  return { ket: rate(ketWords), pet: rate(allWords), hasMasteredUnit };
+  return computeExamMastery(getEnglishLevels(), loadVocab(), EXAM_UNIT_SIZE);
 }
 
 function examListLabel() {
@@ -1017,7 +1002,8 @@ function getPromptSpeech(index) {
   if (!label) return null;
   if (state.mode === "english") {
     if (state.englishStyle === "match" || state.englishStyle === "en2zh") {
-      return { text: String(label).toLowerCase(), lang: "en-US" };
+      const raw = String(label);
+      return { text: raw.length === 1 ? raw.toUpperCase() : raw.toLowerCase(), lang: "en-US" };
     }
     if (state.englishStyle === "zh2en") {
       return { text: String(label), lang: "zh-CN" };
@@ -1084,16 +1070,20 @@ function handleCellClick(button) {
     }
     updateProgress();
     updateComboUI();
+    let spokeConfirm = false;
     if (state.speechOn) {
       const confirmSpeech = getConfirmSpeech(completedIndex);
-      if (confirmSpeech) fx()?.speak(confirmSpeech.text, confirmSpeech.lang, true);
+      if (confirmSpeech) {
+        fx()?.speak(confirmSpeech.text, confirmSpeech.lang, true, { interrupt: true });
+        spokeConfirm = true;
+      }
     }
     if (state.currentIndex >= state.sequence.length) {
       // 最后一格交给结算和弦，避免与普通音阶音重叠
       finishGame();
     } else {
       fx()?.playNote(state.currentIndex - 1, state.sequence.length, state.soundOn);
-      updateTarget();
+      updateTarget({ queueSpeech: spokeConfirm });
     }
   } else {
     state.errors += 1;
@@ -1187,7 +1177,7 @@ function renderImageTarget(item) {
   }
 }
 
-function updateTarget() {
+function updateTarget({ queueSpeech = false } = {}) {
   const item = state.targetItems[state.currentIndex];
   const isImage = item && item.type === "image";
   const container = targetValue.closest(".game-target");
@@ -1226,7 +1216,7 @@ function updateTarget() {
     speakTargetBtn.classList.toggle("is-hidden", !promptSpeech || !fx()?.speechSupported());
   }
   if (state.speechOn && !state.exampleActive && promptSpeech) {
-    fx()?.speak(promptSpeech.text, promptSpeech.lang, true);
+    fx()?.speak(promptSpeech.text, promptSpeech.lang, true, { interrupt: !queueSpeech });
   }
 }
 
@@ -1889,7 +1879,9 @@ function updateSegmentIndicator(segmented, instant = false) {
   pill.style.opacity = "1";
   pill.style.width = `${activeRect.width}px`;
   pill.style.height = `${activeRect.height}px`;
-  pill.style.transform = `translate(${activeRect.left - segmentRect.left}px, ${activeRect.top - segmentRect.top}px)`;
+  const offsetX = activeRect.left - segmentRect.left - segmented.clientLeft;
+  const offsetY = activeRect.top - segmentRect.top - segmented.clientTop;
+  pill.style.transform = `translate(${offsetX}px, ${offsetY}px)`;
   if (skipTransition) {
     void pill.offsetWidth;
     pill.style.transition = "";
@@ -2087,6 +2079,7 @@ function setupControls() {
     });
     applyMathConfigToUI();
     saveSettings();
+    renderHomeRuleSummary();
     renderBestStats();
   });
 
@@ -2194,7 +2187,7 @@ function setupControls() {
     state.targetHintSet.add(state.currentIndex);
     const answer = state.sequence[state.currentIndex];
     const target = state.targetLabels[state.currentIndex];
-    const cell = [...grid.children].find(button => button.dataset.value === String(answer));
+    const cell = [...grid.children].find(button => !button.disabled && button.dataset.value === String(answer));
     cell?.classList.add("is-hinted");
     if (state.mode === "chinese") {
       setRoundHint(state.chineseStyle === "match"
@@ -2232,6 +2225,7 @@ function setupControls() {
 
   document.getElementById("closeSettings").addEventListener("click", () => {
     syncCustomWordsAndSave();
+    renderHomeRuleSummary();
     renderBestStats();
     switchView("home");
   });

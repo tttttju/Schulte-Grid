@@ -240,6 +240,32 @@
     };
   }
 
+  // 计算考级词汇掌握率（0-1）及是否已掌握任意完整单元（含 KET 末尾独立单元）
+  function computeExamMastery(levels, progress, unitSize = EXAM_UNIT_SIZE) {
+    const vocab = normalizeVocabProgress(progress);
+    const tables = new Map(
+      (Array.isArray(levels) ? levels : [])
+        .filter(table => table && typeof table === "object" && Array.isArray(table.words))
+        .map(table => [String(table.id), table.words])
+    );
+    const ketWords = tables.get("ket") || [];
+    const petWords = tables.get("pet") || [];
+    const allWords = [...ketWords, ...petWords];
+    const isMastered = entry => {
+      const record = vocab.words[entry.word];
+      return Boolean(record && record.s >= 5);
+    };
+    const rate = words => (words.length ? words.filter(isMastered).length / words.length : 0);
+    const hasCompletedUnit = words => splitExamUnits(words, unitSize).some(
+      unit => unit.length > 0 && unit.every(isMastered)
+    );
+    return {
+      ket: rate(ketWords),
+      pet: rate(allWords),
+      hasMasteredUnit: hasCompletedUnit(ketWords) || hasCompletedUnit(allWords)
+    };
+  }
+
   // 词汇进度：s 阶段(0-5)、c/w 累计答对/答错、t 最近一次作答时间
   function normalizeVocabProgress(raw) {
     const source = raw && typeof raw === "object" ? raw : {};
@@ -1632,6 +1658,7 @@
     splitExamUnits,
     mergeExamLevelTables,
     getExamScope,
+    computeExamMastery,
     normalizeVocabProgress,
     applyVocabResult,
     vocabWordDueAt,

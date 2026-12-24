@@ -1517,3 +1517,50 @@ test("built-in english level tables satisfy exam data rules", () => {
   // 全部词条能被 normalize 接受
   assert.equal(core.mergeEnglishEntries({ all: merged }, []).length, merged.length);
 });
+
+test("computeExamMastery recognizes trailing KET unit independently of PET", () => {
+  const letters = "abcdefghijklmnopqrstuvwxyz";
+  const wordFor = (prefix, index) => `${prefix}${letters[Math.floor(index / 26)]}${letters[index % 26]}`;
+  const ketWords = Array.from({ length: 30 }, (_, index) => ({ word: wordFor("kword-", index), zh: `词${index}` }));
+  const petWords = Array.from({ length: 30 }, (_, index) => ({ word: wordFor("pword-", index), zh: `进阶${index}` }));
+  const levels = [
+    { id: "ket", words: ketWords },
+    { id: "pet", words: petWords }
+  ];
+  const vocab = { version: 1, words: {} };
+  ketWords.slice(25).forEach(entry => {
+    vocab.words[entry.word] = { s: 5, c: 5, w: 0, t: 1000 };
+  });
+
+  const mastery = core.computeExamMastery(levels, vocab, 25);
+  assert.equal(mastery.hasMasteredUnit, true);
+  assert.equal(mastery.ket, 5 / 30);
+  assert.equal(mastery.pet, 5 / 60);
+
+  const outcome = core.applyRoundToGrowthProfile(
+    null,
+    { mode: "english", size: 4, stars: 3, errors: 0, timeout: false, maxCombo: 16, examMasteryRates: mastery },
+    "2026-12-24"
+  );
+  assert.ok(outcome.newBadges.some(badge => badge.id === "unit_master"));
+
+  // Real english-levels.js: completing only KET unit 75 (last 20 words) unlocks unit_master
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const vm = require("node:vm");
+  const sandbox = { window: {} };
+  vm.runInNewContext(
+    fs.readFileSync(path.join(__dirname, "..", "english-levels.js"), "utf8"),
+    sandbox,
+    { filename: "english-levels.js" }
+  );
+  const realLevels = sandbox.window.SCHULTE_ENGLISH_LEVELS;
+  const realKet = realLevels.find(table => table.id === "ket").words;
+  const realVocab = { version: 1, words: {} };
+  realKet.slice(74 * 25).forEach(entry => {
+    realVocab.words[entry.word] = { s: 5, c: 5, w: 0, t: 1000 };
+  });
+  const realMastery = core.computeExamMastery(realLevels, realVocab, core.EXAM_UNIT_SIZE);
+  assert.equal(realMastery.hasMasteredUnit, true);
+  assert.equal(realMastery.ket, 20 / realKet.length);
+});
