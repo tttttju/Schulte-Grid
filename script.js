@@ -1327,9 +1327,12 @@ function startGame({ skipExample = false } = {}) {
       ? (state.chineseStyle === "hanzi2pinyin" ? state.targetLabels[0] : state.sequence[0])
       : state.round.preferredChineseText;
   }
+  const exampleActive = intro && !skipExample;
+  // 数学入门固定 3×3；汉字入门沿用所选网格，避免选择 4×4 / 5×5 后仍显示 3×3
+  const introSize = state.mode === "math" || exampleActive ? 3 : state.size;
   state.round = {
     intro,
-    size: intro ? 3 : state.size,
+    size: intro ? introSize : state.size,
     difficulty: intro ? "easy" : state.difficulty,
     timerMode: intro ? "countup" : state.timerMode,
     short: false,
@@ -1338,7 +1341,7 @@ function startGame({ skipExample = false } = {}) {
     preferredChineseText,
     message: ""
   };
-  state.exampleActive = intro && !skipExample;
+  state.exampleActive = exampleActive;
   const round = state.exampleActive ? introExample() : generateRound();
   if (!state.exampleActive && (state.mode === "math" || state.mode === "chinese")
     && round.sequence.length < state.round.size ** 2) {
