@@ -2514,6 +2514,488 @@ body.fx-off *::after,
   }
 }
 
+/* ---------- 社交传播与可玩性三阶段组件样式 ---------- */
+
+.challenge-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 18px;
+  border-radius: 18px;
+  background: var(--cover-ink);
+  color: var(--cover-paper);
+  border: 1px solid var(--card-border);
+}
+
+.challenge-banner.is-hidden {
+  display: none;
+}
+
+.challenge-banner-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.challenge-banner-copy strong {
+  font-size: 15px;
+  color: var(--cover-accent);
+}
+
+.challenge-banner-copy span {
+  font-size: 13px;
+  opacity: 0.88;
+}
+
+.challenge-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.accent-btn {
+  border: none;
+  border-radius: 12px;
+  padding: 9px 16px;
+  background: var(--cover-accent);
+  color: var(--accent-ink);
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.daily-card {
+  padding: 16px 20px;
+}
+
+.daily-card-main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.daily-card-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.daily-card-copy h3 {
+  margin: 0;
+  font-size: 17px;
+  color: var(--text);
+}
+
+.daily-card-copy .hint {
+  margin: 0;
+}
+
+.daily-issue-tag {
+  display: inline-block;
+  align-self: flex-start;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--cover-ink);
+  color: var(--cover-accent);
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.daily-btn {
+  width: auto;
+  flex-shrink: 0;
+  padding: 12px 18px;
+  font-size: 15px;
+}
+
+.arcade-mode-row,
+.modifier-row,
+.duel-preset-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.mode-chip.is-active {
+  background: var(--cover-ink);
+  color: var(--cover-accent);
+  border-color: var(--cover-ink);
+}
+
+.duel-panel h2 {
+  margin: 0 0 4px;
+}
+
+.duel-panel .hint {
+  margin: 0 0 12px;
+}
+
+.duel-start-btn {
+  margin-top: 12px;
+}
+
+.game-badges-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.ghost-status,
+.fever-badge {
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.ghost-status {
+  background: rgba(255, 255, 255, 0.14);
+  color: var(--cover-paper);
+}
+
+.ghost-status.is-ahead {
+  background: var(--cover-accent);
+  color: var(--accent-ink);
+}
+
+.ghost-status.is-behind {
+  background: var(--danger-bg);
+  color: var(--error);
+}
+
+.fever-badge {
+  background: var(--cover-accent);
+  color: var(--accent-ink);
+}
+
+.ghost-status.is-hidden,
+.fever-badge.is-hidden,
+.ghost-marker.is-hidden {
+  display: none;
+}
+
+.game-progress {
+  position: relative;
+}
+
+.game-progress.is-flow .game-progress-fill {
+  background: var(--cover-accent);
+}
+
+.ghost-marker {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 4px;
+  border-radius: 999px;
+  background: var(--cover-accent);
+  border: 1px solid var(--cover-ink);
+  transform: translateX(-50%);
+  transition: left 0.14s linear;
+  pointer-events: none;
+}
+
+/* 双色红黑与 Stroop 样式 */
+.grid button.cell-dual-red {
+  color: #c93b2b;
+  border-color: rgba(201, 59, 43, 0.35);
+}
+
+:root[data-theme="neon"] .grid button.cell-dual-red {
+  color: #f07167;
+  border-color: rgba(240, 113, 103, 0.45);
+}
+
+.grid button.cell-dual-black {
+  color: var(--text);
+}
+
+.grid button.cell-stroop {
+  font-weight: 800;
+}
+
+.stroop-target-chip,
+.dual-target-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.stroop-dot,
+.dual-dot {
+  display: inline-block;
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  border: 2px solid rgba(255, 255, 255, 0.7);
+  flex-shrink: 0;
+}
+
+/* 黑猩猩瞬时记忆翻面态 */
+.grid button.memory-hidden {
+  background: var(--cover-ink);
+  color: transparent;
+  border-color: var(--cover-ink);
+  user-select: none;
+}
+
+.grid button.memory-hidden.memory-peek {
+  background: var(--danger-bg);
+  color: var(--error);
+  border-color: var(--error);
+}
+
+.grid button.memory-hidden.correct,
+.grid button.memory-hidden.completed {
+  background: var(--cell-completed);
+  color: var(--cell-completed-text);
+  border-color: transparent;
+}
+
+/* 微光手电词条 */
+.grid.mod-flashlight button:not(.completed):not(.correct):not(.wrong):not(.is-lit) {
+  opacity: 0.14;
+  transition: opacity 0.18s ease;
+}
+
+.grid.mod-flashlight button:hover,
+.grid.mod-flashlight button:focus-visible,
+.grid.mod-flashlight button.is-lit {
+  opacity: 1;
+}
+
+/* 移形换位闪烁提示 */
+.grid button.is-swapped {
+  outline: 2px dashed var(--primary);
+  outline-offset: -3px;
+}
+
+/* 结算页：段位印章、挑战对比、分享按钮与眼动轨迹卡 */
+.result-stamps {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.rank-stamp {
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  color: var(--cover-accent);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.rank-stamp.is-hidden,
+.result-challenge-compare.is-hidden,
+.result-scanpath-card.is-hidden,
+.share-feedback.is-hidden {
+  display: none;
+}
+
+.result-challenge-compare {
+  margin: 0 0 10px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--cover-accent);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.result-share-actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.share-feedback {
+  text-align: center;
+  margin: 6px 0 0;
+  color: var(--primary);
+  font-weight: 600;
+}
+
+.result-scanpath-card {
+  margin-top: 16px;
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: var(--segment-bg);
+  border: 1px solid var(--card-border);
+}
+
+.scanpath-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.scanpath-head h3 {
+  margin: 0;
+  font-size: 14px;
+  color: var(--text);
+}
+
+.scanpath-canvas {
+  display: block;
+  width: 100%;
+  height: 210px;
+  border-radius: 12px;
+  border: 1px solid var(--card-border);
+  background: var(--card-bg);
+}
+
+.result-diagnosis {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.diag-chip {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--card-bg);
+  border: 1px solid var(--card-border);
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.diag-chip strong {
+  color: var(--text);
+}
+
+/* iPad 同屏面对面双人 PK 布局 */
+body.is-dueling .app-header {
+  display: none;
+}
+
+body.is-dueling .app {
+  max-width: 760px;
+  padding: 8px 12px;
+}
+
+.duel-view {
+  display: none;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: calc(100dvh - 16px);
+}
+
+.duel-view.view-active {
+  display: flex;
+}
+
+.duel-side {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+}
+
+.duel-top {
+  transform: rotate(180deg);
+}
+
+.duel-hud {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 14px;
+  background: var(--cover-ink);
+  color: var(--cover-paper);
+  font-size: 13px;
+}
+
+.duel-player-name {
+  font-weight: 700;
+}
+
+.duel-target-pill {
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--cover-accent);
+  color: var(--accent-ink);
+  font-weight: 700;
+}
+
+.duel-target-pill strong {
+  font-family: Georgia, serif;
+  font-size: 16px;
+}
+
+.duel-timer {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.85;
+}
+
+.duel-grid {
+  width: min(100%, 340px);
+  padding: 6px;
+  gap: 6px;
+  border-radius: 16px;
+}
+
+.duel-grid button {
+  font-size: clamp(16px, 3vw, 24px);
+  border-radius: 10px;
+  touch-action: manipulation;
+}
+
+.duel-grid button.duel-claimed-a {
+  background: var(--primary);
+  color: var(--primary-ink);
+  opacity: 0.55;
+}
+
+.duel-grid button.duel-claimed-b {
+  background: var(--cover-accent);
+  color: var(--accent-ink);
+  opacity: 0.65;
+}
+
+.duel-divider {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 12px;
+  border-top: 1px dashed var(--border-strong);
+  border-bottom: 1px dashed var(--border-strong);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+@media (max-width: 560px) {
+  .daily-card-main {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .daily-btn {
+    width: 100%;
+  }
+
+  .result-share-actions {
+    grid-template-columns: 1fr;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

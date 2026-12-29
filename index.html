@@ -29,6 +29,17 @@
 
   <main class="app">
     <section id="homeView" class="view view-active">
+      <div id="incomingChallengeBanner" class="challenge-banner is-hidden" role="region" aria-label="好友战书">
+        <div class="challenge-banner-copy">
+          <strong id="incomingChallengeTitle">收到同盘挑战</strong>
+          <span id="incomingChallengeDesc"></span>
+        </div>
+        <div class="challenge-banner-actions">
+          <button id="acceptChallengeBtn" class="accent-btn" type="button">接受挑战</button>
+          <button id="dismissChallengeBtn" class="ghost-btn small" type="button">忽略</button>
+        </div>
+      </div>
+
       <section class="lesson-cover" aria-labelledby="lessonTitle">
         <div class="cover-copy">
           <h2 id="lessonTitle">数字训练</h2>
@@ -38,14 +49,36 @@
           <div class="cover-grid" id="lessonSample"><b>8</b><b>3</b><b>6</b><b>4</b><b>1</b><b>9</b><b>2</b><b>7</b><b>5</b></div>
         </div>
       </section>
+
+      <div id="dailyCard" class="card daily-card">
+        <div class="daily-card-main">
+          <div class="daily-card-copy">
+            <span id="dailyIssueTag" class="daily-issue-tag">舒尔特日报 #1</span>
+            <h3>今日全球同盘 · 5×5 经典</h3>
+            <p id="dailyStatusText" class="hint">全网今日同一张排布，测测你的专注力段位。</p>
+          </div>
+          <button id="startDailyBtn" class="primary-btn daily-btn" type="button">今日挑战</button>
+        </div>
+      </div>
+
       <div class="card training-panel">
         <h2>训练设置</h2>
         <div class="form-group">
+          <label>基础与学科</label>
           <div class="segmented mode-picker" role="tablist" aria-label="选择模式">
             <button class="segmented-btn is-active" role="tab" aria-selected="true" data-mode="number"><span class="mode-sample" aria-hidden="true"><i>2</i><i>4</i><i>3</i><i>1</i></span>数字</button>
             <button class="segmented-btn" role="tab" aria-selected="false" data-mode="math"><span class="mode-sample" aria-hidden="true"><i>3</i><i>+</i><i>2</i><i>=</i></span>数学</button>
             <button class="segmented-btn" role="tab" aria-selected="false" data-mode="english"><span class="mode-sample" aria-hidden="true"><i>b</i><i>o</i><i>o</i><i>k</i></span>英文</button>
             <button class="segmented-btn" role="tab" aria-selected="false" data-mode="chinese"><span class="mode-sample" aria-hidden="true"><i>山</i><i>水</i><i>日</i><i>月</i></span>汉字</button>
+          </div>
+        </div>
+        <div class="form-group">
+          <label>高能玩法与脑力挑战</label>
+          <div class="arcade-mode-row" role="tablist" aria-label="高能玩法">
+            <button class="chip-btn mode-chip" type="button" role="tab" aria-selected="false" data-mode="dualcolor">双色红黑</button>
+            <button class="chip-btn mode-chip" type="button" role="tab" aria-selected="false" data-mode="stroop">Stroop 色词</button>
+            <button class="chip-btn mode-chip" type="button" role="tab" aria-selected="false" data-mode="memory">黑猩猩记忆</button>
+            <button class="chip-btn mode-chip" type="button" role="tab" aria-selected="false" data-mode="arcade">无尽街机</button>
           </div>
         </div>
         <div id="englishStyleConfig" class="form-group english-style-config is-hidden">
@@ -68,7 +101,7 @@
           </div>
           <p class="hint">看字找拼音：顶部显示汉字，点击对应拼音；看拼音找字：顶部显示拼音，点击对应汉字。</p>
         </div>
-        <div class="form-group">
+        <div id="sizeConfigGroup" class="form-group">
           <label>网格大小</label>
           <div class="segmented" role="tablist" aria-label="网格大小">
             <button class="segmented-btn" role="tab" aria-selected="false" data-size="3">3 × 3</button>
@@ -76,7 +109,7 @@
             <button class="segmented-btn" role="tab" aria-selected="false" data-size="5">5 × 5</button>
           </div>
         </div>
-        <div class="form-group">
+        <div id="timerConfigGroup" class="form-group">
           <label>练习方式</label>
           <div class="segmented" role="tablist" aria-label="练习方式">
             <button class="segmented-btn is-active" role="tab" aria-selected="true" data-timer="countup">正计时</button>
@@ -87,8 +120,33 @@
             <input id="countdownSeconds" type="number" min="10" max="300" value="60" />
           </div>
         </div>
+        <div id="modifierConfig" class="form-group modifier-config">
+          <label>挑战词条与陪跑（可选）</label>
+          <div class="modifier-row" role="group" aria-label="挑战词条">
+            <button class="chip-btn" type="button" data-modifier="swap" aria-pressed="false">移形换位 +25%</button>
+            <button class="chip-btn" type="button" data-modifier="flashlight" aria-pressed="false">微光手电 +25%</button>
+            <button class="chip-btn" type="button" data-modifier="suddenDeath" aria-pressed="false">一命模式 +35%</button>
+            <button id="pbGhostToggle" class="chip-btn" type="button" aria-pressed="false">影子对手 (PB)</button>
+          </div>
+        </div>
         <p id="homeRuleSummary" class="home-rule-summary"></p>
         <button id="startGame" class="primary-btn">开始数字训练</button>
+      </div>
+
+      <div id="duelPanel" class="card duel-panel">
+        <div class="duel-panel-head">
+          <div>
+            <h2>iPad 同屏双人 PK</h2>
+            <p class="hint">将屏幕平放桌面，面对面竞速或亲子让子对决。</p>
+          </div>
+        </div>
+        <div class="duel-preset-row" role="group" aria-label="双人模式预设">
+          <button class="chip-btn is-active" type="button" data-duel-preset="fair4" aria-pressed="true">公平 4×4</button>
+          <button class="chip-btn" type="button" data-duel-preset="fair5" aria-pressed="false">硬核 5×5 常亮</button>
+          <button class="chip-btn" type="button" data-duel-preset="parentKid" aria-pressed="false">亲子让子</button>
+          <button class="chip-btn" type="button" data-duel-preset="tug4" aria-pressed="false">同盘抢点</button>
+        </div>
+        <button id="startDuelBtn" class="ghost-btn full-width duel-start-btn" type="button">开始面对面双人 PK</button>
       </div>
 
       <button id="growthBanner" class="card growth-banner" type="button" aria-label="查看成长与徽章">
@@ -125,7 +183,11 @@
       <div class="game-header">
         <div class="game-header-top">
           <span id="gameMeta" class="game-meta">数字 · 4×4</span>
-          <div id="comboBadge" class="combo-badge" hidden>COMBO ×3</div>
+          <div class="game-badges-wrap">
+            <span id="ghostStatus" class="ghost-status is-hidden">影子 0/25</span>
+            <span id="feverBadge" class="fever-badge is-hidden">FEVER ×2</span>
+            <div id="comboBadge" class="combo-badge" hidden>COMBO ×3</div>
+          </div>
         </div>
         <div class="game-target" aria-live="polite">
           目标：<span id="targetValue">1</span>
@@ -152,10 +214,12 @@
         </div>
         <div class="game-progress" aria-hidden="true">
           <div id="progressFill" class="game-progress-fill"></div>
+          <div id="ghostMarker" class="ghost-marker is-hidden" title="幽灵对手进度"></div>
         </div>
       </div>
       <div id="grid" class="grid"></div>
       <div class="game-actions">
+        <button id="memoryReadyBtn" class="primary-btn small is-hidden" type="button">记住了，立即翻面</button>
         <button id="showRoundHint" class="ghost-btn is-hidden" type="button">给我提示</button>
         <button id="pauseGame" class="ghost-btn">暂停</button>
         <button id="restartGame" class="ghost-btn">重开</button>
@@ -171,8 +235,12 @@
         <div class="result-summary">
           <div class="result-summary-top">
             <span id="resultMeta" class="result-meta">数字 · 4×4 · 标准</span>
-            <span id="newRecordBadge" class="new-record is-hidden">NEW BEST · 新纪录</span>
+            <div class="result-stamps">
+              <span id="resultRankBadge" class="rank-stamp is-hidden">S · 飞行员级</span>
+              <span id="newRecordBadge" class="new-record is-hidden">NEW BEST · 新纪录</span>
+            </div>
           </div>
+          <p id="resultChallengeCompare" class="result-challenge-compare is-hidden"></p>
           <div class="result-summary-main">
             <div class="result-time-wrap">
               <span class="result-time-label">用时</span>
@@ -199,6 +267,20 @@
         <div class="result-actions">
           <button id="playAgain" class="primary-btn">再来一局</button>
           <button id="backHomeFromResult" class="ghost-btn">返回首页</button>
+        </div>
+        <div id="resultShareActions" class="result-share-actions">
+          <button id="copyShareTextBtn" class="ghost-btn small" type="button">复制方块战绩</button>
+          <button id="copyChallengeLinkBtn" class="ghost-btn small" type="button">发起同盘挑战</button>
+          <button id="savePosterBtn" class="ghost-btn small" type="button">保存战报海报</button>
+        </div>
+        <p id="shareFeedback" class="hint share-feedback is-hidden" role="status"></p>
+        <div id="resultScanpathCard" class="result-scanpath-card is-hidden">
+          <div class="scanpath-head">
+            <h3>眼动轨迹与提速诊断</h3>
+            <button id="replayScanpathBtn" class="ghost-btn small" type="button">▶ 2× 高燃回放</button>
+          </div>
+          <canvas id="scanpathCanvas" class="scanpath-canvas" width="320" height="220"></canvas>
+          <div id="resultDiagnosis" class="result-diagnosis"></div>
         </div>
         <div id="resultMistakes" class="result-mistakes is-hidden">
           <h3>本局易错复盘</h3>
@@ -421,7 +503,42 @@
         <button id="closeSettings" class="primary-btn">完成</button>
       </div>
     </section>
+
+    <section id="duelView" class="view duel-view" aria-label="面对面双人 PK">
+      <div class="duel-side duel-top">
+        <div class="duel-hud">
+          <span id="duelNameB" class="duel-player-name">上方玩家</span>
+          <span class="duel-target-pill">目标 <strong id="duelTargetB">1</strong></span>
+          <span id="duelScoreB" class="duel-score">0/16</span>
+          <span id="duelTimerB" class="duel-timer">00:00.0</span>
+        </div>
+        <div id="duelGridB" class="grid numeric-grid duel-grid"></div>
+      </div>
+      <div class="duel-divider">
+        <span>面对面同屏 PK</span>
+        <button id="duelExitBtn" class="ghost-btn small" type="button">退出</button>
+      </div>
+      <div class="duel-side duel-bottom">
+        <div class="duel-hud">
+          <span id="duelNameA" class="duel-player-name">下方玩家</span>
+          <span class="duel-target-pill">目标 <strong id="duelTargetA">1</strong></span>
+          <span id="duelScoreA" class="duel-score">0/16</span>
+          <span id="duelTimerA" class="duel-timer">00:00.0</span>
+        </div>
+        <div id="duelGridA" class="grid numeric-grid duel-grid"></div>
+      </div>
+    </section>
   </main>
+
+  <div id="duelResultOverlay" class="overlay is-hidden">
+    <div class="overlay-card">
+      <h2 id="duelResultTitle">对决结束！</h2>
+      <p id="duelResultSub" class="hint"></p>
+      <button id="duelRematchBtn" class="primary-btn">再来一局</button>
+      <button id="duelPosterBtn" class="ghost-btn full-width" type="button">生成对决海报</button>
+      <button id="duelResultExitBtn" class="ghost-btn full-width" type="button">返回首页</button>
+    </div>
+  </div>
 
   <div id="overlay" class="overlay is-hidden">
     <div class="overlay-card">
@@ -483,6 +600,8 @@
   <script src="ui-icons.js"></script>
   <script src="core.js"></script>
   <script src="fx.js"></script>
+  <script src="poster.js"></script>
+  <script src="duel.js"></script>
   <script src="script.js"></script>
 </body>
 </html>

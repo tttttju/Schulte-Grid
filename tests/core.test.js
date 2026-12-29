@@ -1572,3 +1572,147 @@ test("every built-in word, hanzi and letter resolves to a unique clip path", () 
   assert.equal(items.length, 212);
   assert.equal(new Set(urls).size, 210);
 });
+
+// ---------- 社交传播与可玩性三阶段核心单测 ----------
+
+test("createSeededRng and getDailyChallengeInfo are deterministic across runs", () => {
+  const dailyA = core.getDailyChallengeInfo("2026-12-29");
+  const dailyB = core.getDailyChallengeInfo("2026-12-29");
+  const nextDay = core.getDailyChallengeInfo("2026-12-30");
+  assert.deepEqual(dailyA, dailyB);
+  assert.equal(dailyA.issue, 363);
+  assert.equal(nextDay.issue, 364);
+  assert.notEqual(dailyA.seed, nextDay.seed);
+
+  const nums = Array.from({ length: 25 }, (_, i) => i + 1);
+  const board1 = core.shuffle(nums, core.createSeededRng(dailyA.seed));
+  const board2 = core.shuffle(nums, core.createSeededRng(dailyA.seed));
+  const boardNext = core.shuffle(nums, core.createSeededRng(nextDay.seed));
+  assert.deepEqual(board1, board2);
+  assert.notDeepEqual(board1, boardNext);
+});
+
+test("encodeChallengeHash and decodeChallengeHash round-trip and reject invalid hashes", () => {
+  const payload = {
+    mode: "dualcolor",
+    size: 5,
+    cellMode: "classic",
+    difficulty: "hard",
+    seed: 987654,
+    time: 21.4,
+    errors: 1,
+    stepMs: [450, 800, 1250, 600],
+    dailyDate: "2026-12-29"
+  };
+  const hash = core.encodeChallengeHash(payload);
+  assert.match(hash, /^#c=v1\./);
+  const decoded = core.decodeChallengeHash(hash);
+  assert.equal(decoded.type, "challenge");
+  assert.equal(decoded.mode, "dualcolor");
+  assert.equal(decoded.size, 5);
+  assert.equal(decoded.cellMode, "classic");
+  assert.equal(decoded.difficulty, "hard");
+  assert.equal(decoded.seed, 987654);
+  assert.equal(decoded.challengerTime, 21.4);
+  assert.equal(decoded.challengerErrors, 1);
+  assert.deepEqual(decoded.challengerStepMs, [450, 800, 1250, 600]);
+  assert.equal(decoded.dailyDate, "2026-12-29");
+  assert.equal(decoded.issue, 363);
+
+  const dailyDecoded = core.decodeChallengeHash("#d=2026-12-29");
+  assert.equal(dailyDecoded.type, "daily");
+  assert.equal(dailyDecoded.issue, 363);
+
+  assert.equal(core.decodeChallengeHash(""), null);
+  assert.equal(core.decodeChallengeHash("#c=v2.bad"), null);
+  assert.equal(core.decodeChallengeHash("#d=2026-02-30"), null);
+  assert.equal(core.decodeChallengeHash("#c=v1.zz.9.x.n.1.10.0.1"), null);
+});
+
+test("ghostProgressAt, evaluateFocusRank, analyzeStepTimings and buildShareText work together", () => {
+  const steps = [500, 500, 1000, 2000];
+  const mid = core.ghostProgressAt(steps, 1000);
+  assert.equal(mid.completed, 2);
+  assert.equal(mid.progress, 0.5);
+  assert.equal(mid.finished, false);
+  assert.equal(core.ghostProgressAt(steps, 5000).finished, true);
+
+  assert.equal(core.evaluateFocusRank(14.2, 5, "number").code, "S+");
+  assert.equal(core.evaluateFocusRank(18.5, 5, "number").code, "S");
+  assert.equal(core.evaluateFocusRank(42, 5, "number").code, "C");
+
+  const stepMs = [400, 420, 410, 430, 440, 400, 410, 1800, 1200];
+  const coords = [
+    { row: 0, col: 0, label: "1" }, { row: 0, col: 1, label: "2" }, { row: 0, col: 2, label: "3" },
+    { row: 1, col: 0, label: "4" }, { row: 1, col: 1, label: "5" }, { row: 1, col: 2, label: "6" },
+    { row: 2, col: 0, label: "7" }, { row: 2, col: 2, label: "8" }, { row: 2, col: 1, label: "9" }
+  ];
+  const analysis = core.analyzeStepTimings(stepMs, coords, 3);
+  assert.equal(analysis.slowest[0].label, "8");
+  assert.equal(analysis.slowest[0].ms, 1800);
+  assert.equal(analysis.emojiRows.length, 3);
+  assert.ok(analysis.emojiRows[2].includes("🟥"));
+  assert.ok(analysis.weakestQuadrant);
+
+  const shareText = core.buildShareText({
+    dailyInfo: core.getDailyChallengeInfo("2026-12-29"),
+    size: 5,
+    cellMode: "classic",
+    time: 18.5,
+    errors: 0,
+    rank: core.evaluateFocusRank(18.5, 5, "number"),
+    stepAnalysis: analysis,
+    challengeUrl: "https://example.com/#d=2026-12-29"
+  });
+  assert.ok(shareText.includes("舒尔特日报 #363"));
+  assert.ok(shareText.includes("飞行员级"));
+  assert.ok(shareText.includes("https://example.com/#d=2026-12-29"));
+});
+
+test("generateDuelBoards, arcadeWaveConfig and memoryPreviewMs produce valid configurations", () => {
+  const fair = core.generateDuelBoards({ sizeA: 4, sizeB: 4, seed: 42, mode: "mirror" });
+  assert.deepEqual(fair.boardA.cells, fair.boardB.cells);
+  assert.equal(fair.boardA.cells.length, 16);
+
+  const handicap = core.generateDuelBoards({ sizeA: 4, sizeB: 5, seed: 42, mode: "mirror" });
+  assert.equal(handicap.boardA.cells.length, 16);
+  assert.equal(handicap.boardB.cells.length, 25);
+
+  const tug = core.generateDuelBoards({ sizeA: 4, sizeB: 5, seed: 42, mode: "tug" });
+  assert.deepEqual(tug.boardA.cells, tug.boardB.cells);
+
+  assert.equal(core.arcadeWaveConfig(1).size, 3);
+  assert.equal(core.arcadeWaveConfig(5).mode, "dualcolor");
+  assert.equal(core.arcadeWaveConfig(7).size, 5);
+  assert.ok(core.memoryPreviewMs(5, "easy") > core.memoryPreviewMs(5, "hard"));
+});
+
+test("generateDualColorRound, generateStroopRound and modifiers satisfy invariants", () => {
+  const dual4 = core.generateDualColorRound({ size: 4, rng: core.createSeededRng(7) });
+  assert.equal(dual4.sequence.length, 16);
+  assert.equal(dual4.sequence[0], "r1");
+  assert.equal(dual4.sequence[1], "b8");
+  assert.equal(dual4.sequence[2], "r2");
+  assert.equal(dual4.sequence[3], "b7");
+  assert.equal(new Set(dual4.cells.map(c => c.id)).size, 16);
+
+  const dual5 = core.generateDualColorRound({ size: 5, rng: core.createSeededRng(8) });
+  assert.equal(dual5.sequence.length, 25);
+  assert.equal(dual5.sequence[0], "r1");
+  assert.equal(dual5.sequence[1], "b12");
+  assert.equal(dual5.sequence[24], "r13");
+
+  for (const size of [3, 4, 5]) {
+    const stroop = core.generateStroopRound({ size, rng: core.createSeededRng(size * 100) });
+    assert.equal(stroop.sequence.length, size * size);
+    assert.equal(new Set(stroop.sequence).size, size * size);
+    assert.equal(new Set(stroop.cells.map(c => c.id)).size, size * size);
+  }
+
+  const mods = core.normalizeModifiers({ swap: true, suddenDeath: true, bad: true });
+  assert.deepEqual(mods, { swap: true, flashlight: false, suddenDeath: true });
+  assert.ok(Math.abs(core.modifierBonusRate(mods) - 0.6) < 1e-9);
+
+  const pts = core.calculateRoundPoints({ size: 4, stars: 3, errors: 0, modifierBonus: 0.6 });
+  assert.ok(pts.items.some(item => item.key === "modifier" && item.points === 12));
+});

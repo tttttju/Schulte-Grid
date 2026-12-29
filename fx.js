@@ -261,10 +261,21 @@
     return 560;
   }
 
-  function playNote(index, total, soundOn) {
+  function playNote(index, total, soundOn, flowBoost = false) {
     if (!soundOn) return;
     const frequency = noteFrequency(index, total);
     tone(frequency, 0, 0.16, "sine", 0.16);
+    if (flowBoost) {
+      // 速度连击心流态：叠加柔和五度泛音，增强节奏爽感
+      tone(frequency * 1.5, 0.012, 0.14, "triangle", 0.055);
+    }
+  }
+
+  function playWaveUp(soundOn) {
+    if (!soundOn) return;
+    [523.25, 659.25, 783.99, 1046.5, 1318.51].forEach((freq, idx) => {
+      tone(freq, idx * 0.065, 0.24, "triangle", 0.11);
+    });
   }
 
   function playError(soundOn) {
@@ -414,6 +425,7 @@
     clear,
     unlockAudio: ensureAudio,
     playNote,
+    playWaveUp,
     playError,
     playChord,
     playLevelUp,

@@ -1200,8 +1200,16 @@
     const difficultyMultiplier = difficulty === "easy" ? 1.2 : difficulty === "hard" ? 0.85 : 1;
     const translatedEnglish = mode === "english" && normalizeEnglishStyle(englishStyle) !== "match";
     const translatedChinese = mode === "chinese" && normalizeChineseStyle(chineseStyle) !== "match";
-    // 数学模式多一步心算，翻译/拼音配对多一步联想，时间阈值相应放宽
-    const modeMultiplier = mode === "math" ? 1.5 : (translatedEnglish || translatedChinese) ? 1.3 : 1;
+    // 数学、双色/Stroop 多一步心算或认知抑制，翻译/拼音/记忆多一步联想，时间阈值相应放宽
+    const modeMultiplier = mode === "math"
+      ? 1.5
+      : (mode === "dualcolor" || mode === "stroop")
+        ? 1.4
+        : (translatedEnglish || translatedChinese)
+          ? 1.3
+          : mode === "memory"
+            ? 1.2
+            : 1;
     // 5×5 视觉搜索面积非线性增大，适当放宽时间阈值与单次触屏误触容错
     const sizeMultiplier = size >= 5 ? 1.15 : 1;
     const multiplier = difficultyMultiplier * modeMultiplier * sizeMultiplier;
@@ -1388,7 +1396,8 @@
     isDailyGoalReached = false,
     newMastered = 0,
     difficulty = "normal",
-    maxCombo = 0
+    maxCombo = 0,
+    modifierBonus = 0
   } = {}) {
     const items = [];
     if (timeout) {
@@ -1415,6 +1424,13 @@
       items.push({ key: "combo", label: `高连击 ×${safeCombo}`, points: 10 });
     } else if (safeCombo >= 8) {
       items.push({ key: "combo", label: `高连击 ×${safeCombo}`, points: 5 });
+    }
+    const safeModRate = Number.isFinite(Number(modifierBonus)) && Number(modifierBonus) > 0
+      ? Number(modifierBonus)
+      : 0;
+    if (safeModRate > 0) {
+      const modPoints = Math.max(5, Math.round(basePoints * safeModRate));
+      items.push({ key: "modifier", label: "词条挑战", points: modPoints });
     }
     if (isNewBest) {
       items.push({ key: "record", label: "新纪录", points: 15 });
@@ -1545,7 +1561,8 @@
       isDailyGoalReached,
       newMastered: round.newMastered,
       difficulty: round.difficulty,
-      maxCombo
+      maxCombo,
+      modifierBonus: round.modifierBonus
     });
 
     const modesPlayed = base.modesPlayed.slice();
@@ -1624,6 +1641,441 @@
     };
   }
 
+  // ---------- 社交传播与可玩性三阶段核心算法 ----------
+
+  const DAILY_EPOCH_DATE = "2026-01-01";
+  const SPEED_COMBO_WINDOW_MS = 1200;
+
+  const STROOP_COLORS = [
+    { id: "red", name: "红", hex: "#c93b2b", darkHex: "#f07167" },
+    { id: "blue", name: "蓝", hex: "#2858b8", darkHex: "#6da4ff" },
+    { id: "green", name: "绿", hex: "#247a4b", darkHex: "#5fd192" },
+    { id: "amber", name: "黄", hex: "#b87a08", darkHex: "#f2c14e" },
+    { id: "purple", name: "紫", hex: "#7436a6", darkHex: "#c38cff" }
+  ];
+
+  const MODIFIER_DEFS = [
+    { id: "swap", label: "移形换位", desc: "每点对 5 格，剩余两格随机互换", bonus: 0.25 },
+    { id: "flashlight", label: "微光手电", desc: "盘面暗化，仅指针附近照亮", bonus: 0.25 },
+    { id: "suddenDeath", label: "一命模式", desc: "点错 1 次立即结束本局", bonus: 0.35 }
+  ];
+
+  const CHALLENGE_MODE_TO_CODE = {
+    number: "n",
+    math: "m",
+    dualcolor: "dc",
+    stroop: "st",
+    memory: "mem"
+  };
+  const CHALLENGE_CODE_TO_MODE = Object.fromEntries(
+    Object.entries(CHALLENGE_MODE_TO_CODE).map(([key, value]) => [value, key])
+  );
+
+  // FNV-1a 32-bit 哈希，将字符串或数字转为无符号 32 位种子
+  function hashSeed(input) {
+    if (typeof input === "number" && Number.isFinite(input)) {
+      return (Math.floor(Math.abs(input)) >>> 0) || 1;
+    }
+    const text = String(input ?? "");
+    let hash = 2166136261;
+    for (let i = 0; i < text.length; i++) {
+      hash ^= text.charCodeAt(i);
+      hash = Math.imul(hash, 16777619);
+    }
+    return (hash >>> 0) || 1;
+  }
+
+  // Mulberry32 确定性伪随机数生成器，保证跨设备同种子盘面一致
+  function createSeededRng(seed) {
+    let state = hashSeed(seed);
+    return function nextRandom() {
+      state = (state + 0x6d2b79f5) >>> 0;
+      let t = state;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  // 今日全球同盘信息：相同日期全网同种子、同期号
+  function getDailyChallengeInfo(dateKey = formatLocalDateKey()) {
+    const safeDate = formatLocalDateKey(dateKey);
+    const diff = dayDiffBetweenDateKeys(DAILY_EPOCH_DATE, safeDate);
+    const issue = Math.max(1, (diff !== null ? diff : 0) + 1);
+    const seed = hashSeed(`schulte-daily-${safeDate}`);
+    return {
+      dateKey: safeDate,
+      issue,
+      seed,
+      mode: "number",
+      size: 5,
+      cellMode: "classic",
+      difficulty: "normal"
+    };
+  }
+
+  // 编码异步挑战 URL Hash（#c=v1...）
+  function encodeChallengeHash(payload = {}) {
+    const modeCode = CHALLENGE_MODE_TO_CODE[payload.mode] || "n";
+    const size = [3, 4, 5].includes(Number(payload.size)) ? Number(payload.size) : 5;
+    const cellCode = payload.cellMode === "classic" ? "c" : "f";
+    const diffCode = payload.difficulty === "easy" ? "e" : payload.difficulty === "hard" ? "h" : "n";
+    const seed = hashSeed(payload.seed || Date.now());
+    const timeTenths = Math.max(1, Math.min(9999, Math.round((Number(payload.time) || 0) * 10)));
+    const errors = Math.max(0, Math.min(999, Math.floor(Number(payload.errors) || 0)));
+    const steps = Array.isArray(payload.stepMs)
+      ? payload.stepMs.slice(0, 25).map(ms => {
+        // 每步以 50ms 为单位量化并转为 base36，单步上限 64.75s
+        const units = Math.max(1, Math.min(1295, Math.round((Number(ms) || 100) / 50)));
+        return units.toString(36);
+      }).join("-")
+      : "";
+    const dailyTag = typeof payload.dailyDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(payload.dailyDate)
+      ? `.${payload.dailyDate.replace(/-/g, "")}`
+      : "";
+    return `#c=v1.${modeCode}.${size}.${cellCode}.${diffCode}.${seed.toString(36)}.${timeTenths}.${errors}.${steps}${dailyTag}`;
+  }
+
+  // 解码 URL Hash（兼容 #d=YYYY-MM-DD 与 #c=v1...），非法返回 null
+  function decodeChallengeHash(rawHash) {
+    const hash = String(rawHash || "").trim().replace(/^#/, "");
+    if (!hash) return null;
+    if (hash.startsWith("d=")) {
+      const dateStr = hash.slice(2, 12);
+      if (parseDateKeyToUtcMs(dateStr) === null) return null;
+      const daily = getDailyChallengeInfo(dateStr);
+      return {
+        type: "daily",
+        ...daily,
+        challengerTime: null,
+        challengerErrors: null,
+        challengerStepMs: []
+      };
+    }
+    if (!hash.startsWith("c=")) return null;
+    const parts = hash.slice(2).split(".");
+    if (parts.length < 9 || parts[0] !== "v1") return null;
+    const mode = CHALLENGE_CODE_TO_MODE[parts[1]];
+    const size = Number(parts[2]);
+    if (!mode || ![3, 4, 5].includes(size)) return null;
+    const cellMode = parts[3] === "c" ? "classic" : parts[3] === "f" ? "fade" : null;
+    const difficulty = parts[4] === "e" ? "easy" : parts[4] === "h" ? "hard" : parts[4] === "n" ? "normal" : null;
+    if (!cellMode || !difficulty) return null;
+    const seed = parseInt(parts[5], 36);
+    const timeTenths = Number(parts[6]);
+    const errors = Number(parts[7]);
+    if (!Number.isFinite(seed) || seed <= 0 || !Number.isFinite(timeTenths) || timeTenths <= 0) return null;
+    if (!Number.isFinite(errors) || errors < 0) return null;
+    const stepMs = parts[8]
+      ? parts[8].split("-").filter(Boolean).map(tok => {
+        const units = parseInt(tok, 36);
+        return Number.isFinite(units) && units > 0 ? units * 50 : 500;
+      })
+      : [];
+    let dailyDate = null;
+    if (parts[9] && /^\d{8}$/.test(parts[9])) {
+      const formatted = `${parts[9].slice(0, 4)}-${parts[9].slice(4, 6)}-${parts[9].slice(6, 8)}`;
+      if (parseDateKeyToUtcMs(formatted) !== null) dailyDate = formatted;
+    }
+    return {
+      type: "challenge",
+      mode,
+      size,
+      cellMode,
+      difficulty,
+      seed,
+      challengerTime: Math.round(timeTenths) / 10,
+      challengerErrors: Math.floor(errors),
+      challengerStepMs: stepMs,
+      dailyDate,
+      issue: dailyDate ? getDailyChallengeInfo(dailyDate).issue : null
+    };
+  }
+
+  // 计算幽灵对手在给定经过毫秒时的实时进度
+  function ghostProgressAt(stepMs, elapsedMs) {
+    const steps = Array.isArray(stepMs) ? stepMs.filter(v => Number.isFinite(Number(v)) && Number(v) > 0) : [];
+    const total = steps.length;
+    if (!total) return { completed: 0, total: 0, progress: 0, finished: false, totalMs: 0 };
+    const safeElapsed = Math.max(0, Number(elapsedMs) || 0);
+    let acc = 0;
+    for (let i = 0; i < total; i++) {
+      const dur = Number(steps[i]);
+      if (safeElapsed < acc + dur) {
+        const fraction = (safeElapsed - acc) / dur;
+        return {
+          completed: i,
+          total,
+          progress: Math.min(1, (i + fraction) / total),
+          finished: false,
+          totalMs: steps.reduce((sum, v) => sum + Number(v), 0)
+        };
+      }
+      acc += dur;
+    }
+    return { completed: total, total, progress: 1, finished: true, totalMs: acc };
+  }
+
+  // 专注力段位评级（按网格大小与模式折算国际常模）
+  function evaluateFocusRank(timeSeconds, size = 5, mode = "number") {
+    const safeTime = Math.max(0.1, Number(timeSeconds) || 0.1);
+    const sizeScale = size <= 3 ? 0.34 : size === 4 ? 0.64 : 1;
+    const modeScale = (mode === "math" || mode === "dualcolor" || mode === "stroop")
+      ? 1.45
+      : (mode === "english" || mode === "chinese")
+        ? 1.25
+        : mode === "memory"
+          ? 1.2
+          : 1;
+    const normalized = safeTime / (sizeScale * modeScale);
+    if (normalized <= 15) return { code: "S+", title: "宇航员级", tagline: "瞬时全域视野，眼手零延迟" };
+    if (normalized <= 20) return { code: "S", title: "飞行员级", tagline: "节奏极稳，极少视觉回扫" };
+    if (normalized <= 26) return { code: "A", title: "赛车手级", tagline: "专注迅捷，接近顶尖水准" };
+    if (normalized <= 36) return { code: "B", title: "专注达人", tagline: "思路清晰，再提速就破阵" };
+    return { code: "C", title: "稳健行者", tagline: "稳扎稳打，热身之后更快" };
+  }
+
+  // 步时与视野象限诊断 + Wordle 式性能方块图
+  function analyzeStepTimings(stepMs = [], coords = [], size = 5) {
+    const cleanSteps = (Array.isArray(stepMs) ? stepMs : []).map(v => Math.max(10, Math.round(Number(v) || 0)));
+    if (!cleanSteps.length) {
+      return {
+        totalMs: 0,
+        avgMs: 0,
+        medianMs: 0,
+        slowest: [],
+        quadrants: [],
+        weakestQuadrant: null,
+        emojiRows: []
+      };
+    }
+    const totalMs = cleanSteps.reduce((sum, v) => sum + v, 0);
+    const avgMs = Math.round(totalMs / cleanSteps.length);
+    const sorted = cleanSteps.slice().sort((a, b) => a - b);
+    const mid = Math.floor(sorted.length / 2);
+    const medianMs = sorted.length % 2 === 1 ? sorted[mid] : Math.round((sorted[mid - 1] + sorted[mid]) / 2);
+
+    const slowest = cleanSteps
+      .map((ms, index) => ({
+        stepIndex: index,
+        ms,
+        share: totalMs > 0 ? Math.round((ms / totalMs) * 100) : 0,
+        row: coords[index]?.row ?? null,
+        col: coords[index]?.col ?? null,
+        label: coords[index]?.label ?? String(index + 1)
+      }))
+      .sort((a, b) => b.ms - a.ms)
+      .slice(0, 3);
+
+    const quadBuckets = {
+      tl: { id: "tl", label: "左上区", sum: 0, count: 0 },
+      tr: { id: "tr", label: "右上区", sum: 0, count: 0 },
+      bl: { id: "bl", label: "左下区", sum: 0, count: 0 },
+      br: { id: "br", label: "右下区", sum: 0, count: 0 }
+    };
+    const half = size / 2;
+    cleanSteps.forEach((ms, index) => {
+      const pt = coords[index];
+      if (!pt || !Number.isFinite(pt.row) || !Number.isFinite(pt.col)) return;
+      const top = pt.row + 0.5 <= half;
+      const left = pt.col + 0.5 <= half;
+      const key = `${top ? "t" : "b"}${left ? "l" : "r"}`;
+      quadBuckets[key].sum += ms;
+      quadBuckets[key].count += 1;
+    });
+    const quadrants = Object.values(quadBuckets)
+      .filter(q => q.count > 0)
+      .map(q => ({ id: q.id, label: q.label, avgMs: Math.round(q.sum / q.count), count: q.count }));
+
+    let weakestQuadrant = null;
+    if (quadrants.length >= 2) {
+      const worst = quadrants.slice().sort((a, b) => b.avgMs - a.avgMs)[0];
+      if (worst.avgMs >= avgMs * 1.15) {
+        weakestQuadrant = {
+          ...worst,
+          deltaSec: Math.round((worst.avgMs - avgMs) / 100) / 10
+        };
+      }
+    }
+
+    const rowWidth = Math.max(3, Math.min(5, Math.floor(Number(size) || 5)));
+    const blocks = cleanSteps.map(ms => {
+      if (ms <= medianMs * 1.15) return "🟩";
+      if (ms <= medianMs * 1.7) return "🟨";
+      return "🟥";
+    });
+    const emojiRows = [];
+    for (let i = 0; i < blocks.length; i += rowWidth) {
+      emojiRows.push(blocks.slice(i, i + rowWidth).join(""));
+    }
+
+    return { totalMs, avgMs, medianMs, slowest, quadrants, weakestQuadrant, emojiRows };
+  }
+
+  // 生成 Wordle 风格可复制战绩文本
+  function buildShareText({
+    dailyInfo = null,
+    modeLabel = "数字",
+    size = 5,
+    cellMode = "classic",
+    time = 0,
+    errors = 0,
+    rank = null,
+    stepAnalysis = null,
+    challengeUrl = ""
+  } = {}) {
+    const header = dailyInfo
+      ? `舒尔特日报 #${dailyInfo.issue} · ${size}×${size} ${cellMode === "classic" ? "经典" : "消隐"}`
+      : `舒尔特方格 · ${modeLabel} ${size}×${size}${cellMode === "classic" ? " 经典" : ""}`;
+    const rankPart = rank ? `｜${rank.title}` : "";
+    const lines = [
+      header,
+      `⏱ ${formatTimePrecise(time)}｜错误 ${errors}${rankPart}`
+    ];
+    if (stepAnalysis && Array.isArray(stepAnalysis.emojiRows) && stepAnalysis.emojiRows.length) {
+      lines.push(...stepAnalysis.emojiRows);
+      if (stepAnalysis.slowest && stepAnalysis.slowest[0]) {
+        const worst = stepAnalysis.slowest[0];
+        lines.push(`最慢一格：「${worst.label}」${(worst.ms / 1000).toFixed(1)}s`);
+      }
+    }
+    if (challengeUrl) {
+      lines.push(`挑战同一盘 👉 ${challengeUrl}`);
+    }
+    return lines.join("\n");
+  }
+
+  // 阶段二：双人 PK 盘面生成（镜像同盘 / 亲子让子 / 抢点同盘）
+  function generateDuelBoards({ sizeA = 4, sizeB = 4, seed = Date.now(), mode = "mirror" } = {}) {
+    const safeA = [3, 4, 5].includes(Number(sizeA)) ? Number(sizeA) : 4;
+    const safeB = mode === "tug" ? safeA : ([3, 4, 5].includes(Number(sizeB)) ? Number(sizeB) : 4);
+    const baseSeed = hashSeed(seed);
+    const makeBoard = (size, rng) => {
+      const seq = Array.from({ length: size * size }, (_, i) => i + 1);
+      return { size, sequence: seq, cells: shuffle(seq, rng) };
+    };
+    const boardA = makeBoard(safeA, createSeededRng(baseSeed));
+    const boardB = safeA === safeB
+      ? { size: safeB, sequence: boardA.sequence.slice(), cells: boardA.cells.slice() }
+      : makeBoard(safeB, createSeededRng(hashSeed(`${baseSeed}-b`)));
+    return { mode: mode === "tug" ? "tug" : "mirror", seed: baseSeed, boardA, boardB };
+  }
+
+  // 阶段二：无尽街机波次配置
+  function arcadeWaveConfig(wave = 1) {
+    const w = Math.max(1, Math.floor(Number(wave) || 1));
+    if (w === 1) return { wave: 1, label: "第 1 波 · 热身", mode: "number", size: 3, cellMode: "fade", timeBonus: 10, baseScore: 100 };
+    if (w === 2) return { wave: 2, label: "第 2 波 · 提速", mode: "number", size: 4, cellMode: "fade", timeBonus: 14, baseScore: 180 };
+    if (w === 3) return { wave: 3, label: "第 3 波 · 常亮", mode: "number", size: 4, cellMode: "classic", timeBonus: 16, baseScore: 260 };
+    if (w === 4) return { wave: 4, label: "第 4 波 · 满格", mode: "number", size: 5, cellMode: "fade", timeBonus: 20, baseScore: 360 };
+    if (w === 5) return { wave: 5, label: "第 5 波 · 双色", mode: "dualcolor", size: 4, cellMode: "fade", timeBonus: 18, baseScore: 450 };
+    return {
+      wave: w,
+      label: `第 ${w} 波 · 巅峰`,
+      mode: w % 2 === 0 ? "number" : "dualcolor",
+      size: 5,
+      cellMode: "classic",
+      timeBonus: 22,
+      baseScore: 520 + (w - 6) * 80
+    };
+  }
+
+  // 阶段二：黑猩猩瞬时记忆预览时长（毫秒）
+  function memoryPreviewMs(size = 4, difficulty = "normal") {
+    const base = size <= 3 ? 3000 : size === 4 ? 4500 : 6500;
+    const factor = difficulty === "easy" ? 1.3 : difficulty === "hard" ? 0.75 : 1;
+    return Math.round(base * factor);
+  }
+
+  // 阶段三：双色红黑交替舒尔特（红升序 + 黑降序交替）
+  function generateDualColorRound({ size = 4, rng = Math.random } = {}) {
+    const safeSize = [3, 4, 5].includes(Number(size)) ? Number(size) : 4;
+    const total = safeSize * safeSize;
+    const redCount = Math.ceil(total / 2);
+    const blackCount = Math.floor(total / 2);
+    const tokens = [];
+    for (let i = 0; i < redCount; i++) {
+      const redNum = i + 1;
+      tokens.push({
+        id: `r${redNum}`,
+        color: "red",
+        number: redNum,
+        display: String(redNum),
+        targetLabel: `红 ${redNum}`
+      });
+      if (i < blackCount) {
+        const blackNum = blackCount - i;
+        tokens.push({
+          id: `b${blackNum}`,
+          color: "black",
+          number: blackNum,
+          display: String(blackNum),
+          targetLabel: `黑 ${blackNum}`
+        });
+      }
+    }
+    return {
+      sequence: tokens.map(token => token.id),
+      targetLabels: tokens.map(token => token.targetLabel),
+      targetItems: tokens.map(token => ({
+        type: "dualcolor",
+        color: token.color,
+        number: token.number,
+        label: token.targetLabel
+      })),
+      cells: shuffle(tokens, rng),
+      tokens
+    };
+  }
+
+  // 阶段三：Stroop 色词干扰（k 色 × k 字 = 严格 k² 唯一格）
+  function generateStroopRound({ size = 4, rng = Math.random } = {}) {
+    const k = Math.max(3, Math.min(5, Math.floor(Number(size) || 4)));
+    const palette = STROOP_COLORS.slice(0, k);
+    const allTokens = [];
+    palette.forEach(ink => {
+      palette.forEach(word => {
+        allTokens.push({
+          id: `${ink.id}_${word.id}`,
+          inkId: ink.id,
+          inkName: ink.name,
+          wordText: word.name,
+          congruent: ink.id === word.id,
+          targetLabel: `${ink.name}色的「${word.name}」`
+        });
+      });
+    });
+    const order = shuffle(allTokens, rng);
+    const cells = shuffle(allTokens, rng);
+    return {
+      sequence: order.map(token => token.id),
+      targetLabels: order.map(token => token.targetLabel),
+      targetItems: order.map(token => ({
+        type: "stroop",
+        inkId: token.inkId,
+        inkName: token.inkName,
+        wordText: token.wordText,
+        label: token.targetLabel
+      })),
+      cells,
+      tokens: order
+    };
+  }
+
+  function normalizeModifiers(raw) {
+    const src = raw && typeof raw === "object" ? raw : {};
+    return {
+      swap: src.swap === true,
+      flashlight: src.flashlight === true,
+      suddenDeath: src.suddenDeath === true
+    };
+  }
+
+  function modifierBonusRate(modifiers) {
+    const norm = normalizeModifiers(modifiers);
+    return MODIFIER_DEFS.reduce((sum, def) => sum + (norm[def.id] ? def.bonus : 0), 0);
+  }
+
   const api = {
     ERROR_PENALTY_SECONDS,
     DIFFICULTY_LABEL,
@@ -1642,6 +2094,10 @@
     GROWTH_BADGES,
     DAILY_GOAL_ROUNDS,
     DAILY_GOAL_BONUS_POINTS,
+    DAILY_EPOCH_DATE,
+    SPEED_COMBO_WINDOW_MS,
+    STROOP_COLORS,
+    MODIFIER_DEFS,
     clampCountdownSeconds,
     normalizeTheme,
     normalizeMathConfig,
@@ -1686,7 +2142,23 @@
     calculateRoundPoints,
     getLevelInfo,
     updateStreak,
-    applyRoundToGrowthProfile
+    applyRoundToGrowthProfile,
+    hashSeed,
+    createSeededRng,
+    getDailyChallengeInfo,
+    encodeChallengeHash,
+    decodeChallengeHash,
+    ghostProgressAt,
+    evaluateFocusRank,
+    analyzeStepTimings,
+    buildShareText,
+    generateDuelBoards,
+    arcadeWaveConfig,
+    memoryPreviewMs,
+    generateDualColorRound,
+    generateStroopRound,
+    normalizeModifiers,
+    modifierBonusRate
   };
 
   if (typeof module !== "undefined" && module.exports) {
