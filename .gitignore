@@ -4,6 +4,8 @@ node_modules/
 # 构建与测试产物
 dist/
 coverage/
+test-results/
+playwright-report/
 *.log
 scripts/gen-audio/build/
 

@@ -23,7 +23,7 @@
 | ✅ 已完成 | 最近成绩记录精确到分钟（`playedAt` + 兼容旧数据） | 详见第 5 节，新增 `formatScoreDate()` 与 `playedAt` |
 | ✅ 已完成 | 暂停遮罩支持直接重开（`#overlayRestart`） | 详见第 6 节 |
 | ✅ 已完成 | 游戏机制综合优化（P0–P2） | 经典常亮模式、0.1s 计时精度、5×5 星级与挑战/连击 XP 平衡、本局易错复盘卡、跨模式提示、25 字汉字 starter、超时词汇结算、每日 3 局目标、中段与学科/单元徽章（18 枚）、离线 TTS 朗读；`CACHE` 升级至 `schulte-v19` |
-| ⬜ 待实现 | Playwright E2E 自动化测试与 GitHub Actions CI | 详见第 7 节 |
+| ✅ 已完成 | Playwright E2E 自动化测试与 CI 模板 | 详见第 7 节：`package.json`、`playwright.config.js`、`tests/game.spec.js`（9 项全链路 E2E 用例）与 CI 模板 `doc/ci-test.yml.example` 已落地通过（需 `workflow` 权限时复制到 `.github/workflows/test.yml` 启用） |
 | 🚧 进行中 | 离线发音音频（F5-TTS 预生成 + 系统朗读回退） | 详见第 10 节与 [doc/OFFLINE_AUDIO_PLAN.md](OFFLINE_AUDIO_PLAN.md)：播放链路、生成流水线与 Phase 1 音频 210 条（~1.1 MB）已落地，`CACHE` 升级至 `schulte-v20`；待真机验收、字母试听与自录音色统一 |
 | ✅ 已完成 | 社交传播与可玩性三阶段升级 | 详见 [doc/VIRAL_PLAYABILITY_PLAN.md](VIRAL_PLAYABILITY_PLAN.md)：每日同盘、URL 挑战与幽灵进度、纸墨轨迹海报与 2× 回放、iPad 双人 PK、无尽街机、黑猩猩记忆、双色红黑、Stroop 色词与挑战词条；`CACHE` 升级至 `schulte-v22` |
 
@@ -35,7 +35,7 @@
 2. [x] 倒计时秒数持久化（第 4 节，已在 `41966f5` 完成）。
 3. [x] 最近成绩记录精确到分钟（第 5 节）。
 4. [x] 暂停遮罩支持直接重开（第 6 节）。
-5. [ ] 自动化测试（Playwright E2E）正式纳入仓库并接入 CI（第 7 节；核心纯逻辑单元测试 `tests/core.test.js` 已完成）。
+5. [x] 自动化测试（Playwright E2E）正式纳入仓库并接入 CI（第 7 节；核心纯逻辑单元测试 `tests/core.test.js` 与端到端测试 `tests/game.spec.js` 均已完成）。
 
 实施基线为当前 `feature/extensible-word-bank`（含可扩展词库与 `core.js` 拆分）。
 
