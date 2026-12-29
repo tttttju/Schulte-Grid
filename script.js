@@ -9,8 +9,10 @@ const {
   normalizeEnglishConfig,
   normalizeEnglishStyle,
   normalizeChineseStyle,
+  englishVisualKey,
   splitExamUnits,
   getExamScope,
+  computeExamMastery,
   selectExamWords,
   normalizeVocabProgress,
   applyVocabResult,
@@ -170,6 +172,9 @@ const feverBadge = document.getElementById("feverBadge");
 const comboBadge = document.getElementById("comboBadge");
 const progressFill = document.getElementById("progressFill");
 const ghostMarker = document.getElementById("ghostMarker");
+const progressTicks = document.getElementById("progressTicks");
+const lessonCover = document.getElementById("lessonCover");
+const lessonEdition = document.getElementById("lessonEdition");
 
 const growthBanner = document.getElementById("growthBanner");
 const growthIcon = document.getElementById("growthIcon");
@@ -217,7 +222,7 @@ let memoryPreviewTimer = null;
 let stopReplayHandle = null;
 let shareToastTimer = null;
 
-const THEME_META_COLORS = { aurora: "#f4f1ea", neon: "#11151d", eyecare: "#eef2e7" };
+const THEME_META_COLORS = { aurora: "#f3efe6", neon: "#111318", eyecare: "#ecefe4" };
 const MODE_LABELS = {
   number: "数字",
   math: "数学",
@@ -410,15 +415,17 @@ function buildExamPool(style, entries, scope) {
   if (style === "img2en") {
     const pool = [];
     const seenWord = new Set();
+    const seenVisual = new Set();
     const addWithIcon = entry => {
-      if (entry.icon && !seenWord.has(entry.word)) {
+      const visualKey = englishVisualKey(entry);
+      if (visualKey && !seenWord.has(entry.word) && !seenVisual.has(visualKey)) {
         seenWord.add(entry.word);
+        seenVisual.add(visualKey);
         pool.push(entry);
       }
     };
     entries.forEach(addWithIcon);
     if (pool.length >= state.size * state.size) return pool;
-    const rangeWords = new Set(scope.entries.map(entry => entry.word));
     getExamScope(getEnglishLevels(), {
       list: state.englishConfig.list,
       unitFrom: 1,
@@ -511,26 +518,7 @@ function recordRoundVocab() {
 
 // 当前词汇表掌握率（0-1），用于徽章判定
 function computeExamMasteryRates() {
-  const progress = loadVocab();
-  const rate = words => {
-    if (!words.length) return 0;
-    const mastered = words.filter(entry => {
-      const record = progress.words[entry.word];
-      return record && record.s >= 5;
-    }).length;
-    return mastered / words.length;
-  };
-  const tables = new Map(getEnglishLevels().map(table => [table.id, table]));
-  const ketWords = tables.get("ket") ? tables.get("ket").words : [];
-  const petWords = tables.get("pet") ? tables.get("pet").words : [];
-  const allWords = [...ketWords, ...petWords];
-  const hasMasteredUnit = splitExamUnits(allWords, EXAM_UNIT_SIZE).some(
-    unit => unit.length > 0 && unit.every(entry => {
-      const record = progress.words[entry.word];
-      return record && record.s >= 5;
-    })
-  );
-  return { ket: rate(ketWords), pet: rate(allWords), hasMasteredUnit };
+  return computeExamMastery(getEnglishLevels(), loadVocab(), EXAM_UNIT_SIZE);
 }
 
 function examListLabel() {
@@ -991,10 +979,30 @@ function switchView(view) {
   requestAnimationFrame(updateAllSegmentIndicators);
 }
 
+function renderProgressTicks(total) {
+  if (!progressTicks) return;
+  const count = Math.max(1, Number(total) || 1);
+  progressTicks.style.setProperty("--tick-count", String(count));
+  progressTicks.textContent = "";
+  const fragment = document.createDocumentFragment();
+  for (let index = 0; index < count; index++) {
+    const tick = document.createElement("span");
+    tick.className = "progress-tick";
+    fragment.appendChild(tick);
+  }
+  progressTicks.appendChild(fragment);
+}
+
 function updateProgress() {
   const total = state.sequence.length || state.size * state.size;
   const percent = total ? Math.min(100, (state.currentIndex / total) * 100) : 0;
   progressFill.style.width = `${percent}%`;
+  if (progressTicks) {
+    const ticks = progressTicks.children;
+    for (let index = 0; index < ticks.length; index++) {
+      ticks[index].classList.toggle("is-lit", index < state.currentIndex);
+    }
+  }
 }
 
 function updateComboUI() {
@@ -1037,23 +1045,38 @@ function renderStars(count) {
   resultStars.setAttribute("aria-label", `${count} 颗星`);
 }
 
+function setResultTimeDisplay(seconds) {
+  const formatted = formatTimePrecise(seconds);
+  const dotIndex = formatted.indexOf(".");
+  resultTime.textContent = "";
+  if (dotIndex === -1) {
+    resultTime.textContent = formatted;
+    return;
+  }
+  resultTime.appendChild(document.createTextNode(formatted.slice(0, dotIndex)));
+  const tenths = document.createElement("span");
+  tenths.className = "time-tenths";
+  tenths.textContent = formatted.slice(dotIndex);
+  resultTime.appendChild(tenths);
+}
+
 function animateResultTime(targetSeconds) {
   cancelAnimationFrame(resultTimeRaf);
   if (!state.fxOn || prefersReducedMotion()) {
-    resultTime.textContent = formatTimePrecise(targetSeconds);
+    setResultTimeDisplay(targetSeconds);
     return;
   }
   const start = performance.now();
   const duration = 450;
-  resultTime.textContent = "00:00.0";
+  setResultTimeDisplay(0);
   const frame = (now) => {
     const progress = Math.min(1, (now - start) / duration);
     const eased = 1 - Math.pow(1 - progress, 3);
-    resultTime.textContent = formatTimePrecise(targetSeconds * eased);
+    setResultTimeDisplay(targetSeconds * eased);
     if (progress < 1) {
       resultTimeRaf = requestAnimationFrame(frame);
     } else {
-      resultTime.textContent = formatTimePrecise(targetSeconds);
+      setResultTimeDisplay(targetSeconds);
     }
   };
   resultTimeRaf = requestAnimationFrame(frame);
@@ -1255,7 +1278,8 @@ function getPromptSpeech(index) {
   if (!label) return null;
   if (state.mode === "english") {
     if (state.englishStyle === "match" || state.englishStyle === "en2zh") {
-      return { text: String(label).toLowerCase(), lang: "en-US" };
+      const raw = String(label);
+      return { text: raw.length === 1 ? raw.toUpperCase() : raw.toLowerCase(), lang: "en-US" };
     }
     if (state.englishStyle === "zh2en") {
       return { text: String(label), lang: "zh-CN" };
@@ -1300,14 +1324,15 @@ function resolveSpeechClipUrl(speech) {
 }
 
 // 优先播放预生成音频，缺失或加载失败时回退系统 TTS
-function speakSpeech(speech) {
-  if (!speech) return;
+function speakSpeech(speech, options = {}) {
+  if (!speech) return false;
   const clipUrl = resolveSpeechClipUrl(speech);
   if (clipUrl) {
-    fx()?.playClip(clipUrl, true, () => fx()?.speak(speech.text, speech.lang, true));
-    return;
+    fx()?.playClip(clipUrl, true, () => fx()?.speak(speech.text, speech.lang, true, options));
+    return true;
   }
-  fx()?.speak(speech.text, speech.lang, true);
+  fx()?.speak(speech.text, speech.lang, true, options);
+  return true;
 }
 
 // 开局预热：后台预载本局全部目标的音频，在线时顺带写入 Service Worker 按需缓存
@@ -1398,8 +1423,13 @@ function handleCellClick(button) {
     }
     updateProgress();
     updateComboUI();
+    let spokeConfirm = false;
     if (state.speechOn) {
-      speakSpeech(getConfirmSpeech(completedIndex));
+      const confirmSpeech = getConfirmSpeech(completedIndex);
+      if (confirmSpeech) {
+        speakSpeech(confirmSpeech, { interrupt: true });
+        spokeConfirm = true;
+      }
     }
     if (state.currentIndex >= state.sequence.length) {
       if (state.mode === "arcade" && state.round.arcade) {
@@ -1413,7 +1443,7 @@ function handleCellClick(button) {
         performSwapModifier();
       }
       fx()?.playNote(state.currentIndex - 1, state.sequence.length, state.soundOn, flowActive);
-      updateTarget();
+      updateTarget({ queueSpeech: spokeConfirm });
     }
   } else {
     state.errors += 1;
@@ -1531,7 +1561,7 @@ function renderImageTarget(item) {
   }
 }
 
-function updateTarget() {
+function updateTarget({ queueSpeech = false } = {}) {
   const item = state.targetItems[state.currentIndex];
   const isImage = item && item.type === "image";
   const isDual = item && item.type === "dualcolor";
@@ -1605,7 +1635,7 @@ function updateTarget() {
     speakTargetBtn.classList.toggle("is-hidden", !canSpeak);
   }
   if (state.speechOn && !state.exampleActive && promptSpeech) {
-    speakSpeech(promptSpeech);
+    speakSpeech(promptSpeech, { interrupt: !queueSpeech });
   }
 }
 
@@ -1828,6 +1858,9 @@ function startGame({ skipExample = false, daily = false, challenge = null } = {}
       ? (state.chineseStyle === "hanzi2pinyin" ? state.targetLabels[0] : state.sequence[0])
       : state.round.preferredChineseText;
   }
+  const exampleActive = intro && !skipExample;
+  // 数学入门固定 3×3；汉字入门沿用所选网格，避免选择 4×4 / 5×5 后仍显示 3×3
+  const introSize = state.mode === "math" || exampleActive ? 3 : state.size;
 
   const seed = dailyInfo
     ? dailyInfo.seed
@@ -1843,7 +1876,7 @@ function startGame({ skipExample = false, daily = false, challenge = null } = {}
       ? activeChallenge.size
       : isArcade
         ? initialWave.size
-        : (intro ? 3 : state.size);
+        : (intro ? introSize : state.size);
   const roundDifficulty = dailyInfo
     ? "normal"
     : activeChallenge
@@ -1902,7 +1935,7 @@ function startGame({ skipExample = false, daily = false, challenge = null } = {}
     message: ""
   };
 
-  state.exampleActive = intro && !skipExample;
+  state.exampleActive = exampleActive;
   const round = state.exampleActive ? introExample() : generateRound(rng);
   if (!state.exampleActive && (state.mode === "math" || state.mode === "chinese")
     && round.sequence.length < state.round.size ** 2) {
@@ -1928,6 +1961,7 @@ function startGame({ skipExample = false, daily = false, challenge = null } = {}
   errorCount.textContent = "0";
   preloadRoundSpeech();
   if (penaltyFlash) penaltyFlash.classList.add("is-hidden");
+  renderProgressTicks(state.sequence.length);
   resetHud();
   updateTarget();
   createGrid(rng);
@@ -2666,7 +2700,9 @@ function updateSegmentIndicator(segmented, instant = false) {
   pill.style.opacity = "1";
   pill.style.width = `${activeRect.width}px`;
   pill.style.height = `${activeRect.height}px`;
-  pill.style.transform = `translate(${activeRect.left - segmentRect.left}px, ${activeRect.top - segmentRect.top}px)`;
+  const offsetX = activeRect.left - segmentRect.left - segmented.clientLeft;
+  const offsetY = activeRect.top - segmentRect.top - segmented.clientTop;
+  pill.style.transform = `translate(${offsetX}px, ${offsetY}px)`;
   if (skipTransition) {
     void pill.offsetWidth;
     pill.style.transition = "";
@@ -2714,26 +2750,32 @@ function syncCustomWordsAndSave() {
 }
 
 const LESSON_PREVIEWS = {
-  number: ["数字训练", "跟随目标，依次找到对应的数字。", "8 3 6 4 1 9 2 7 5"],
-  math: ["数学训练", "先心算，再点出方格里的答案。", "8 3 6 4 5 9 2 7 1"],
-  english: ["英文训练", "看清目标，在方格中找到对应的词。", "sun fox sea pen cat egg bus dog cup"],
-  chinese: ["汉字训练", "跟随字音和字形，找到对应的方格。", "云 日 山 月 木 火 水 土 田"],
-  dualcolor: ["双色红黑交替", "红字升序、黑字降序交替搜索，双线专注。", "1 4 2 3 5 2 3 1 4"],
-  stroop: ["Stroop 色词干扰", "克服字义干扰，按指定的墨色与文字精确点击。", "红 蓝 绿 蓝 绿 红 绿 红 蓝"],
-  memory: ["黑猩猩瞬时记忆", "短暂预览后全部翻面，凭瞬时记忆依次点出 1→N。", "1 2 3 4 5 6 7 8 9"],
-  arcade: ["无尽街机模式", "30 秒开局，清盘续时升级波次，连击触发 Fever ×2。", "3× 4× 5× +12s ×2 GO! 🔥 ⚡ ★"]
+  number: ["数字训练", "跟随目标，依次找到对应的数字。", "舒尔特活字 · 第一辑", "8 3 6 4 1 9 2 7 5"],
+  math: ["数学训练", "先心算，再点出方格里的答案。", "舒尔特活字 · 第二辑", "8 3 6 4 5 9 2 7 1"],
+  english: ["英文训练", "看清目标，在方格中找到对应的词。", "舒尔特活字 · 第三辑", "sun fox sea pen cat egg bus dog cup"],
+  chinese: ["汉字训练", "跟随字音和字形，找到对应的方格。", "舒尔特活字 · 第四辑", "云 日 山 月 木 火 水 土 田"],
+  dualcolor: ["双色红黑交替", "红字升序、黑字降序交替搜索，双线专注。", "高能挑战 · 双色红黑", "1 4 2 3 5 2 3 1 4"],
+  stroop: ["Stroop 色词干扰", "克服字义干扰，按指定的墨色与文字精确点击。", "高能挑战 · 色词抑制", "红 蓝 绿 蓝 绿 红 绿 红 蓝"],
+  memory: ["黑猩猩瞬时记忆", "短暂预览后全部翻面，凭瞬时记忆依次点出 1→N。", "高能挑战 · 瞬时记忆", "1 2 3 4 5 6 7 8 9"],
+  arcade: ["无尽街机模式", "30 秒开局，清盘续时升级波次，连击触发 Fever ×2。", "高能挑战 · 无尽街机", "3× 4× 5× +12s ×2 GO! 🔥 ⚡ ★"]
 };
 
 function showLessonPreview(mode) {
-  const [title, hint, sample] = LESSON_PREVIEWS[mode] || LESSON_PREVIEWS.number;
+  const [title, hint, edition, sample] = LESSON_PREVIEWS[mode] || LESSON_PREVIEWS.number;
   document.getElementById("lessonTitle").textContent = title;
   document.getElementById("lessonHint").textContent = hint;
+  if (lessonEdition) lessonEdition.textContent = edition;
+  if (lessonCover) {
+    lessonCover.dataset.specimen = ["number", "math", "english", "chinese"].includes(mode) ? mode : "number";
+  }
   document.getElementById("startGame").textContent = `开始${title}`;
   const board = document.getElementById("lessonSample");
-  board.classList.toggle("word-sample", mode === "english" || mode === "arcade");
-  sample.split(" ").forEach((value, index) => {
-    if (board.children[index]) board.children[index].textContent = value;
-  });
+  if (board && sample) {
+    board.classList.toggle("word-sample", mode === "english" || mode === "arcade");
+    sample.split(" ").forEach((value, index) => {
+      if (board.children[index]) board.children[index].textContent = value;
+    });
+  }
 }
 
 function copyTextSafe(text) {
@@ -3036,6 +3078,7 @@ function setupControls() {
     });
     applyMathConfigToUI();
     saveSettings();
+    renderHomeRuleSummary();
     renderBestStats();
   });
 
@@ -3143,7 +3186,7 @@ function setupControls() {
     state.targetHintSet.add(state.currentIndex);
     const answer = state.sequence[state.currentIndex];
     const target = state.targetLabels[state.currentIndex];
-    const cell = [...grid.children].find(button => button.dataset.value === String(answer));
+    const cell = [...grid.children].find(button => !button.disabled && button.dataset.value === String(answer));
     cell?.classList.add("is-hinted");
     if (state.mode === "chinese") {
       setRoundHint(state.chineseStyle === "match"
@@ -3186,6 +3229,7 @@ function setupControls() {
 
   document.getElementById("closeSettings").addEventListener("click", () => {
     syncCustomWordsAndSave();
+    renderHomeRuleSummary();
     renderBestStats();
     switchView("home");
   });
