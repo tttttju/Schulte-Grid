@@ -1890,7 +1890,7 @@
     let weakestQuadrant = null;
     if (quadrants.length >= 2) {
       const worst = quadrants.slice().sort((a, b) => b.avgMs - a.avgMs)[0];
-      if (worst.avgMs >= avgMs * 1.15) {
+      if (worst.avgMs >= avgMs * 1.15 && worst.avgMs - avgMs >= 100) {
         weakestQuadrant = {
           ...worst,
           deltaSec: Math.round((worst.avgMs - avgMs) / 100) / 10

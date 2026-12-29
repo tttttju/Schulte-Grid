@@ -2199,7 +2199,7 @@ function renderResultScanpathAndShare({ resultTimeValue, rank, timeout, isArcade
     analysis.slowest.forEach((item, idx) => {
       const chip = document.createElement("span");
       chip.className = "diag-chip";
-      chip.innerHTML = `${idx === 0 ? "最慢" : `慢 #${idx + 1}`} <strong>${item.label}</strong> ${(item.ms / 1000).toFixed(1)}s (${item.share}%)`;
+      chip.innerHTML = `${idx === 0 ? "最慢" : `慢 #${idx + 1}`} <strong>「${item.label}」</strong> ${(item.ms / 1000).toFixed(1)}s (${item.share}%)`;
       resultDiagnosis.appendChild(chip);
     });
     if (analysis.weakestQuadrant) {

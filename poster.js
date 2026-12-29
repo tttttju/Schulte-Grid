@@ -207,9 +207,13 @@
     const pal = paletteFor(data.theme);
     ctx.fillStyle = pal.card;
     ctx.fillRect(0, 0, cssWidth, cssHeight);
+    // 居中正方形视口绘制，保证 3×3 / 4×4 / 5×5 星座比例不拉伸
+    const side = Math.min(cssWidth, cssHeight);
+    const ox = (cssWidth - side) / 2;
+    const oy = (cssHeight - side) / 2;
     drawScanpathOnContext(
       ctx,
-      { x: 0, y: 0, w: cssWidth, h: cssHeight },
+      { x: ox, y: oy, w: side, h: side },
       data,
       { upToStep: upToStep === null ? undefined : upToStep }
     );

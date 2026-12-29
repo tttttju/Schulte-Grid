@@ -25,7 +25,7 @@
 | ✅ 已完成 | 游戏机制综合优化（P0–P2） | 经典常亮模式、0.1s 计时精度、5×5 星级与挑战/连击 XP 平衡、本局易错复盘卡、跨模式提示、25 字汉字 starter、超时词汇结算、每日 3 局目标、中段与学科/单元徽章（18 枚）、离线 TTS 朗读；`CACHE` 升级至 `schulte-v19` |
 | ⬜ 待实现 | Playwright E2E 自动化测试与 GitHub Actions CI | 详见第 7 节 |
 | 🚧 进行中 | 离线发音音频（F5-TTS 预生成 + 系统朗读回退） | 详见第 10 节与 [doc/OFFLINE_AUDIO_PLAN.md](OFFLINE_AUDIO_PLAN.md)：播放链路、生成流水线与 Phase 1 音频 210 条（~1.1 MB）已落地，`CACHE` 升级至 `schulte-v20`；待真机验收、字母试听与自录音色统一 |
-| ✅ 已完成 | 社交传播与可玩性三阶段升级 | 详见 [doc/VIRAL_PLAYABILITY_PLAN.md](VIRAL_PLAYABILITY_PLAN.md)：每日同盘、URL 挑战与幽灵进度、纸墨轨迹海报与 2× 回放、iPad 双人 PK、无尽街机、黑猩猩记忆、双色红黑、Stroop 色词与挑战词条；`CACHE` 升级至 `schulte-v21` |
+| ✅ 已完成 | 社交传播与可玩性三阶段升级 | 详见 [doc/VIRAL_PLAYABILITY_PLAN.md](VIRAL_PLAYABILITY_PLAN.md)：每日同盘、URL 挑战与幽灵进度、纸墨轨迹海报与 2× 回放、iPad 双人 PK、无尽街机、黑猩猩记忆、双色红黑、Stroop 色词与挑战词条；`CACHE` 升级至 `schulte-v22` |
 
 ## 1. 目标与基线
 
