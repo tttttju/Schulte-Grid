@@ -12,8 +12,8 @@
     : { matches: false };
 
   const THEME_COLORS = {
-    aurora: ["#3b327f", "#1f1e3f", "#e7f372", "#c84b31", "#c99738"],
-    neon: ["#e0be70", "#eeece4", "#d6654f", "#8f96a3", "#a88d4f"],
+    aurora: ["#67e8f9", "#ffffff", "#fde047", "#38bdf8", "#f472b6"],
+    neon: ["#67e8f9", "#a855f7", "#f472b6", "#ffffff", "#38bdf8"],
     eyecare: ["#376146", "#243c31", "#dfd88a", "#b5573c"]
   };
 
@@ -166,13 +166,25 @@
       kind: "ring",
       x,
       y,
-      radius: 8,
-      startRadius: 8,
-      growth: 46,
-      lineWidth: 2,
+      radius: 10,
+      startRadius: 10,
+      growth: 54,
+      lineWidth: 2.4,
       color: colors[0],
       life: 0,
-      ttl: 20
+      ttl: 22
+    });
+    particles.push({
+      kind: "ring",
+      x,
+      y,
+      radius: 6,
+      startRadius: 6,
+      growth: 38,
+      lineWidth: 1.5,
+      color: "#ffffff",
+      life: 0,
+      ttl: 17
     });
     startLoop();
   }

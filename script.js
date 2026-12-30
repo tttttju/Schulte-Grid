@@ -222,7 +222,7 @@ let memoryPreviewTimer = null;
 let stopReplayHandle = null;
 let shareToastTimer = null;
 
-const THEME_META_COLORS = { aurora: "#f3efe6", neon: "#111318", eyecare: "#ecefe4" };
+const THEME_META_COLORS = { aurora: "#0b2242", neon: "#030612", eyecare: "#ecefe4" };
 const MODE_LABELS = {
   number: "数字",
   math: "数学",
@@ -818,6 +818,21 @@ function applyTheme() {
   if (meta) {
     meta.setAttribute("content", THEME_META_COLORS[state.theme] || THEME_META_COLORS.aurora);
   }
+  const quickToggle = document.getElementById("themeQuickToggle");
+  if (quickToggle) {
+    const isDark = state.theme === "neon";
+    quickToggle.setAttribute("aria-label", isDark ? "切换日光琉璃" : "切换极夜琉璃");
+    quickToggle.setAttribute("title", isDark ? "切换为日光琉璃" : "切换为极夜琉璃");
+    const label = quickToggle.querySelector(".theme-quick-label");
+    if (label) label.textContent = isDark ? "日光" : "极夜";
+  }
+  if (state.lastPosterData) {
+    state.lastPosterData.theme = state.theme;
+    const scanpathCanvas = document.getElementById("scanpathCanvas");
+    if (scanpathCanvas && views.result?.classList.contains("view-active")) {
+      poster()?.renderPreview(scanpathCanvas, state.lastPosterData);
+    }
+  }
 }
 
 function applySettingsToUI() {
@@ -1159,7 +1174,7 @@ function generateRound(rng = Math.random) {
 
 function stroopColorHex(inkId) {
   const found = STROOP_COLORS.find(c => c.id === inkId) || STROOP_COLORS[0];
-  return state.theme === "neon" ? found.darkHex : found.hex;
+  return state.theme !== "eyecare" ? found.darkHex : found.hex;
 }
 
 function createGrid(rng = Math.random) {
@@ -1583,7 +1598,9 @@ function updateTarget({ queueSpeech = false } = {}) {
     chip.className = "dual-target-chip";
     const dot = document.createElement("span");
     dot.className = "dual-dot";
-    dot.style.background = item.color === "red" ? "#e05245" : "#1f2430";
+    dot.style.background = item.color === "red"
+      ? "#ff6b7a"
+      : (state.theme === "eyecare" ? "#1f2430" : "#ffffff");
     const text = document.createElement("span");
     text.textContent = item.label;
     chip.append(dot, text);
@@ -2750,10 +2767,10 @@ function syncCustomWordsAndSave() {
 }
 
 const LESSON_PREVIEWS = {
-  number: ["数字训练", "跟随目标，依次找到对应的数字。", "舒尔特活字 · 第一辑", "8 3 6 4 1 9 2 7 5"],
-  math: ["数学训练", "先心算，再点出方格里的答案。", "舒尔特活字 · 第二辑", "8 3 6 4 5 9 2 7 1"],
-  english: ["英文训练", "看清目标，在方格中找到对应的词。", "舒尔特活字 · 第三辑", "sun fox sea pen cat egg bus dog cup"],
-  chinese: ["汉字训练", "跟随字音和字形，找到对应的方格。", "舒尔特活字 · 第四辑", "云 日 山 月 木 火 水 土 田"],
+  number: ["数字训练", "跟随目标，依次找到对应的数字。", "舒尔特专注 · 第一辑", "8 3 6 4 1 9 2 7 5"],
+  math: ["数学训练", "先心算，再点出方格里的答案。", "舒尔特专注 · 第二辑", "8 3 6 4 5 9 2 7 1"],
+  english: ["英文训练", "看清目标，在方格中找到对应的词。", "舒尔特专注 · 第三辑", "sun fox sea pen cat egg bus dog cup"],
+  chinese: ["汉字训练", "跟随字音和字形，找到对应的方格。", "舒尔特专注 · 第四辑", "云 日 山 月 木 火 水 土 田"],
   dualcolor: ["双色红黑交替", "红字升序、黑字降序交替搜索，双线专注。", "高能挑战 · 双色红黑", "1 4 2 3 5 2 3 1 4"],
   stroop: ["Stroop 色词干扰", "克服字义干扰，按指定的墨色与文字精确点击。", "高能挑战 · 色词抑制", "红 蓝 绿 蓝 绿 红 绿 红 蓝"],
   memory: ["黑猩猩瞬时记忆", "短暂预览后全部翻面，凭瞬时记忆依次点出 1→N。", "高能挑战 · 瞬时记忆", "1 2 3 4 5 6 7 8 9"],
@@ -3009,6 +3026,19 @@ function setupControls() {
       saveSettings();
     });
   });
+
+  const themeQuickToggle = document.getElementById("themeQuickToggle");
+  if (themeQuickToggle) {
+    themeQuickToggle.addEventListener("click", () => {
+      // 护眼模式下不响应快捷切换，尊重家长护眼锁定
+      if (state.theme === "eyecare") return;
+      state.theme = state.theme === "neon" ? "aurora" : "neon";
+      const matched = [...themeButtons].find(button => button.dataset.theme === state.theme);
+      if (matched) setActive(themeButtons, matched);
+      applyTheme();
+      saveSettings();
+    });
+  }
 
   const cellModeButtons = document.querySelectorAll(".segmented-btn[data-cell-mode]");
   cellModeButtons.forEach(button => {
@@ -3332,9 +3362,81 @@ function registerServiceWorker() {
   });
 }
 
+function buildGlassBevelMapDataUrl(bevelX, bevelY, size = 128) {
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return "";
+  const img = ctx.createImageData(size, size);
+  const data = img.data;
+  const denom = Math.max(1, size - 1);
+  for (let y = 0; y < size; y++) {
+    const v = y / denom;
+    const ey = Math.min(v, 1 - v);
+    const ty = ey < bevelY ? 1 - ey / bevelY : 0;
+    const curveY = ty * ty * (3 - 2 * ty);
+    const fy = v < 0.5 ? -curveY : curveY;
+    for (let x = 0; x < size; x++) {
+      const u = x / denom;
+      const ex = Math.min(u, 1 - u);
+      const tx = ex < bevelX ? 1 - ex / bevelX : 0;
+      const curveX = tx * tx * (3 - 2 * tx);
+      const fx = u < 0.5 ? -curveX : curveX;
+      const idx = (y * size + x) * 4;
+      data[idx] = Math.round(128 + fx * 116);
+      data[idx + 1] = Math.round(128 + fy * 116);
+      data[idx + 2] = 128;
+      data[idx + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  return canvas.toDataURL("image/png");
+}
+
+function initLiquidGlassRefraction() {
+  const isChromium = typeof navigator !== "undefined" && /(Chrome|Chromium|Edg)\//.test(navigator.userAgent);
+  if (!isChromium) return;
+  const cardImg = document.getElementById("lgLensCardImg");
+  const pillImg = document.getElementById("lgLensPillImg");
+  if (!cardImg || !pillImg) return;
+  try {
+    const cardUrl = buildGlassBevelMapDataUrl(0.065, 0.065, 128);
+    const pillUrl = buildGlassBevelMapDataUrl(0.03, 0.22, 128);
+    if (cardUrl && pillUrl) {
+      cardImg.setAttribute("href", cardUrl);
+      pillImg.setAttribute("href", pillUrl);
+      document.documentElement.classList.add("has-svg-refract");
+    }
+  } catch (error) {
+    // 折射贴图生成失败时自动回退标准 backdrop-filter
+  }
+}
+
+function initGlassSpecularity() {
+  const surfaces = document.querySelectorAll(".card, .lesson-cover, .game-header");
+  surfaces.forEach(surface => {
+    surface.addEventListener("pointermove", (event) => {
+      if (!state.fxOn || state.theme === "eyecare" || prefersReducedMotion()) return;
+      const rect = surface.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      const mx = ((event.clientX - rect.left) / rect.width) * 100;
+      const my = ((event.clientY - rect.top) / rect.height) * 100;
+      surface.style.setProperty("--mx", `${mx.toFixed(1)}%`);
+      surface.style.setProperty("--my", `${my.toFixed(1)}%`);
+      surface.style.setProperty("--glint-op", "0.58");
+    }, { passive: true });
+    surface.addEventListener("pointerleave", () => {
+      surface.style.setProperty("--glint-op", "0.34");
+    }, { passive: true });
+  });
+}
+
 loadSettings();
 setupControls();
 initSegmentIndicators();
+initLiquidGlassRefraction();
+initGlassSpecularity();
 renderDailyCard();
 applyModeControlsVisibility();
 checkIncomingChallengeHash();

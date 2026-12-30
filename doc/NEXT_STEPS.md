@@ -1,6 +1,6 @@
 # 项目进度与下一步实现方案
 
-更新日期：2026-12-29
+更新日期：2026-12-30
 
 > **文档约定**：本项目除根目录 `README.md` 与 `LICENSE` 外，所有规划、设计与记录文档统一放置在 `doc/` 目录；`doc/README.md` 是文档索引，本文件（`doc/NEXT_STEPS.md`）作为项目进度跟踪的唯一统一文档。
 
@@ -26,6 +26,7 @@
 | ✅ 已完成 | Playwright E2E 自动化测试与 CI 模板 | 详见第 7 节：`package.json`、`playwright.config.js`、`tests/game.spec.js`（9 项全链路 E2E 用例）与 CI 模板 `doc/ci-test.yml.example` 已落地通过（需 `workflow` 权限时复制到 `.github/workflows/test.yml` 启用） |
 | 🚧 进行中 | 离线发音音频（F5-TTS 预生成 + 系统朗读回退） | 详见第 10 节与 [doc/OFFLINE_AUDIO_PLAN.md](OFFLINE_AUDIO_PLAN.md)：播放链路、生成流水线与 Phase 1 音频 210 条（~1.1 MB）已落地，`CACHE` 升级至 `schulte-v20`；待真机验收、字母试听与自录音色统一 |
 | ✅ 已完成 | 社交传播与可玩性三阶段升级 | 详见 [doc/VIRAL_PLAYABILITY_PLAN.md](VIRAL_PLAYABILITY_PLAN.md)：每日同盘、URL 挑战与幽灵进度、纸墨轨迹海报与 2× 回放、iPad 双人 PK、无尽街机、黑猩猩记忆、双色红黑、Stroop 色词与挑战词条；`CACHE` 升级至 `schulte-v22` |
+| ✅ 已完成 | iOS 26 Liquid Glass（液态玻璃）全站视觉升级 | 详见 [doc/LIQUID_GLASS_UI_PLAN.md](LIQUID_GLASS_UI_PLAN.md)：日光琉璃 / 极夜琉璃 / 宣纸护眼三主题重塑、流动光场与菲涅尔镜面描边、水滴分段器、60fps 水晶棋盘、快捷日夜切换、战报与 PWA 图标同步；`CACHE` 升级至 `schulte-v24` |
 
 ## 1. 目标与基线
 

@@ -6,42 +6,45 @@
 
   const PALETTES = {
     aurora: {
-      paper: "#f4f1ea",
-      card: "#fffdf8",
-      border: "#ddd8cc",
-      coverInk: "#25224b",
-      coverPaper: "#efeaff",
-      accent: "#e5f572",
-      accentInk: "#25224b",
-      ink: "#242138",
-      muted: "#676378",
-      primary: "#4c3d99",
-      fast: "#4c3d99",
-      mid: "#d99b1e",
-      slow: "#c93b2b",
-      dot: "#cfc9bc"
+      paper: "#0b3494",
+      card: "#123fa8",
+      border: "#3b6fd8",
+      coverInk: "#0e47c2",
+      coverInk2: "#2563eb",
+      coverPaper: "#ffffff",
+      accent: "#67e8f9",
+      accentInk: "#082f49",
+      ink: "#ffffff",
+      muted: "#bfdbfe",
+      primary: "#67e8f9",
+      fast: "#67e8f9",
+      mid: "#fde047",
+      slow: "#fb7185",
+      dot: "#60a5fa"
     },
     neon: {
-      paper: "#11151d",
-      card: "#191f2b",
-      border: "#2e384b",
-      coverInk: "#0e131e",
-      coverPaper: "#ecebe4",
-      accent: "#e4c77b",
-      accentInk: "#141820",
-      ink: "#ecebe4",
-      muted: "#939cad",
-      primary: "#d8b56c",
-      fast: "#d8b56c",
-      mid: "#7ea8e8",
-      slow: "#e07a72",
-      dot: "#39465e"
+      paper: "#070b18",
+      card: "#111b36",
+      border: "#263864",
+      coverInk: "#0c1733",
+      coverInk2: "#1e1b4b",
+      coverPaper: "#f8fafc",
+      accent: "#38bdf8",
+      accentInk: "#061224",
+      ink: "#f8fafc",
+      muted: "#94a3b8",
+      primary: "#38bdf8",
+      fast: "#38bdf8",
+      mid: "#fbbf24",
+      slow: "#fb7185",
+      dot: "#334775"
     },
     eyecare: {
       paper: "#eef2e7",
       card: "#faf9f2",
       border: "#d5decb",
       coverInk: "#2c473b",
+      coverInk2: "#243c31",
       coverPaper: "#eef0df",
       accent: "#dedb92",
       accentInk: "#263d33",
@@ -205,8 +208,11 @@
     }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     const pal = paletteFor(data.theme);
-    ctx.fillStyle = pal.card;
-    ctx.fillRect(0, 0, cssWidth, cssHeight);
+    ctx.clearRect(0, 0, cssWidth, cssHeight);
+    if (data.theme === "eyecare") {
+      ctx.fillStyle = pal.card;
+      ctx.fillRect(0, 0, cssWidth, cssHeight);
+    }
     // 居中正方形视口绘制，保证 3×3 / 4×4 / 5×5 星座比例不拉伸
     const side = Math.min(cssWidth, cssHeight);
     const ox = (cssWidth - side) / 2;
@@ -284,15 +290,25 @@
     ctx.strokeStyle = pal.border;
     ctx.stroke();
 
-    // 2. 顶部深墨封面块
-    roundedRect(ctx, 64, 64, W - 128, 320, 26);
-    ctx.fillStyle = pal.coverInk;
+    // 2. 顶部液态琉璃封面块
+    roundedRect(ctx, 64, 64, W - 128, 320, 28);
+    const headerGrad = ctx.createLinearGradient(64, 64, W - 64, 384);
+    headerGrad.addColorStop(0, pal.coverInk);
+    headerGrad.addColorStop(1, pal.coverInk2 || pal.coverInk);
+    ctx.fillStyle = headerGrad;
     ctx.fill();
 
-    // 封面微网格装饰
+    // 液态玻璃曲面顶光与微网格装饰
     ctx.save();
-    roundedRect(ctx, 64, 64, W - 128, 320, 26);
+    roundedRect(ctx, 64, 64, W - 128, 320, 28);
     ctx.clip();
+    if (data.theme !== "eyecare") {
+      const sheen = ctx.createRadialGradient(W * 0.25, 70, 20, W * 0.35, 110, 420);
+      sheen.addColorStop(0, "rgba(255,255,255,0.28)");
+      sheen.addColorStop(1, "rgba(255,255,255,0)");
+      ctx.fillStyle = sheen;
+      ctx.fillRect(64, 64, W - 128, 320);
+    }
     ctx.strokeStyle = "rgba(255,255,255,0.06)";
     ctx.lineWidth = 1;
     for (let x = 84; x < W - 64; x += 36) {
@@ -424,7 +440,7 @@
     ctx.fillStyle = pal.muted;
     ctx.font = "600 22px -apple-system, sans-serif";
     ctx.textAlign = "left";
-    ctx.fillText(data.footerLeft || "舒尔特方格 · 纸墨专注力训练", 88, 1146);
+    ctx.fillText(data.footerLeft || "舒尔特方格 · 专注力训练战报", 88, 1146);
 
     ctx.textAlign = "right";
     ctx.fillStyle = pal.primary;

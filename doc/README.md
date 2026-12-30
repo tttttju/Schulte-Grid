@@ -14,6 +14,7 @@
 | [`VISUAL_REFINEMENT_PLAN.md`](VISUAL_REFINEMENT_PLAN.md) | ✅ 已实现 | 视觉质感升级与去塑料感方案：统一纸墨印刷体系、三套主题重塑、去 Emoji 线性 SVG 与横屏 HUD 重构 |
 | [`OFFLINE_AUDIO_PLAN.md`](OFFLINE_AUDIO_PLAN.md) | 🚧 Phase 1 已生成 | 离线发音音频：F5-TTS 预生成内置题库音频、运行时优先播放文件并回退系统 TTS、生成与质检脚本；播放链路与 Phase 1 音频（210 条）已落地（`CACHE` 升级至 `schulte-v20`），待真机验收与字母试听，Phase 2 待后 |
 | [`VIRAL_PLAYABILITY_PLAN.md`](VIRAL_PLAYABILITY_PLAN.md) | ✅ 已实现 | 社交传播与可玩性三阶段升级：每日同盘、URL 异步挑战与幽灵赛跑、纸墨轨迹海报与 2× 回放、iPad 双人 PK、无尽街机、黑猩猩记忆、双色红黑、Stroop 色词与挑战词条 |
+| [`LIQUID_GLASS_UI_PLAN.md`](LIQUID_GLASS_UI_PLAN.md) | ✅ 已实现 | iOS 26 Liquid Glass（液态玻璃）全站视觉升级：日光琉璃 / 极夜琉璃 / 宣纸护眼三套主题、流动光场与菲涅尔镜面描边、弹性水滴分段器、iPad 60fps 雕刻水晶方格与战报/图标统一 |
 
 ## 维护约定
 

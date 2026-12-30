@@ -315,4 +315,23 @@ test.describe("Schulte Grid E2E", () => {
     await page.click("#duelResultExitBtn");
     await expect(page.locator("#homeView")).toHaveClass(/view-active/);
   });
+
+  test("Liquid Glass quick theme toggle switches aurora/neon and respects eyecare lock", async ({ page }) => {
+    await page.goto("/");
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "aurora");
+    await expect(page.locator("#themeQuickToggle")).toBeVisible();
+
+    // Quick toggle flips Light Glass -> Dark Glass and persists
+    await page.click("#themeQuickToggle");
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "neon");
+    await page.reload();
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "neon");
+
+    // Switching to Eye-Care in parent settings hides quick toggle
+    await openParentSettings(page);
+    await page.click('.segmented-btn[data-theme="eyecare"]');
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "eyecare");
+    await page.click("#closeSettings");
+    await expect(page.locator("#themeQuickToggle")).toBeHidden();
+  });
 });
