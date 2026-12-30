@@ -9,6 +9,10 @@ Schulte Grid is a dependency-free HTML, CSS, and JavaScript game for iPad with o
 - `words.js` contains the built-in word banks, and `word-icons.js` supplies inline SVGs. App icons live at the root alongside `manifest.json` and `sw.js`.
 - Unit tests live in `tests/core.test.js`. Index planning and design notes in `doc/README.md` and track progress in `doc/NEXT_STEPS.md`.
 
+## Plans and Documents
+
+When asked to produce a plan, design, or proposal (方案/设计/计划), always write the full plan into a Markdown document under `doc/` (following the style of the existing `doc/*_PLAN.md` files: background, constraints, design, PR split, acceptance criteria), register it in `doc/README.md` and — for implementation items — `doc/NEXT_STEPS.md`, and give only a summary in the conversation. Answer solely in the conversation only when explicitly requested.
+
 ## Development Commands
 
 Run these commands from the repository root. The app needs no dependency install or build step.
